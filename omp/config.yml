@@ -17,7 +17,6 @@ theme:
 setupVersion: 2
 statusLine:
   preset: custom
-  contextLine: annotated
   transparent: false
   compactThinkingLevel: true
   rightSegments:

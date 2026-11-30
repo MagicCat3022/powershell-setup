@@ -7,8 +7,8 @@
     Idempotent — safe to re-run after `git pull`. Install, the default:
 
       1. Installs omp with the official script when `omp` is missing.
-      2. Copies config.yml, themes, and extensions from <repo>\omp into the
-         omp agent directory.
+      2. Copies config.yml, AGENTS.md, themes, and extensions from <repo>\omp
+         into the omp agent directory.
       3. Writes each Claude Code agent in <repo>\claude\agents as an omp task
          agent in <AgentDir>\agents. omp skips ~/.claude/agents, whose
          frontmatter differs: `model: inherit` and `color` are dropped, `effort`
@@ -139,14 +139,16 @@ if (-not $Export -and -not $SkipExternal) {
     Write-Host ''
 }
 
-# ── 2. config, themes, extensions ───────────────────────────────────────────
-Write-Step 'Config, themes, extensions...'
+# ── 2. config, AGENTS.md, themes, extensions ────────────────────────────────
+Write-Step 'Config, AGENTS.md, themes, extensions...'
 
-$m = Join-Path $AgentDir 'config.yml'
-$s = Join-Path $store 'config.yml'
-$src, $dst = if ($Export) { $m, $s } else { $s, $m }
-$state = Copy-Managed $src $dst
-if ($state -eq 'same') { Write-Ok 'config.yml' } else { Write-Add "config.yml ($state)" }
+foreach ($name in 'config.yml', 'AGENTS.md') {
+    $m = Join-Path $AgentDir $name
+    $s = Join-Path $store $name
+    $src, $dst = if ($Export) { $m, $s } else { $s, $m }
+    $state = Copy-Managed $src $dst
+    if ($state -eq 'same') { Write-Ok $name } else { Write-Add "$name ($state)" }
+}
 
 foreach ($name in 'themes', 'extensions') {
     $m = Join-Path $AgentDir $name

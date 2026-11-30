@@ -75,6 +75,7 @@
     "thinkingMax": "red",
     "bashMode": "pink",
     "pythonMode": "teal",
+    "btwMode": "periwinkle",
 
     "statusLineSep": "rule",
     "statusLineModel": "claude",
@@ -89,5 +90,11 @@
     "statusLineOutput": "periwinkle",
     "statusLineCost": "claude",
     "statusLineSubagents": "teal"
+  },
+  "terminal": {
+    "ansi": [
+      "#1E1E1E", "#FF6B80", "#4EBA65", "#FFC107", "#B1B9F9", "#D77757", "#48968C", "#D0D0D0",
+      "#6B6B6B", "#FF8A9B", "#6FCF84", "#FFD54F", "#C8CEFB", "#E8906F", "#5FB3A8", "#FFFFFF"
+    ]
   }
 }
