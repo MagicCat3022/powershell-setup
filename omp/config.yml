@@ -10,13 +10,15 @@ modelRoles:
 symbolPreset: nerd
 composer:
   shape: claude
-  tokenRate: false
+  tokenRate: true
   predictions: true
+  predictionAlternatives: true
 theme:
   dark: claude-code
-setupVersion: 2
+setupVersion: 3
 statusLine:
   preset: custom
+  contextLine: annotated
   transparent: false
   compactThinkingLevel: true
   rightSegments:
@@ -41,7 +43,9 @@ statusLine:
   sessionAccent: false
 tui:
   completeScrollback: false
-  hyperlinks: auto
+  hyperlinks: always
+  screen: fullscreen
+  resizeScrollback: rebuild
 terminal:
   showProgress: true
 interruptMode: immediate
@@ -51,12 +55,19 @@ compaction:
   handoffSaveToDisk: true
   idleEnabled: true
   modelThresholds:
-    anthropic/claude-opus-5-5: f375000
+    anthropic/claude-opus-5-5: f500000
     anthropic/claude-opus-5*: f300000
     anthropic/claude-sonnet-5*: f300000
     anthropic/claude-fable-*: f300000
     anthropic/claude-mythos-*: f300000
-  idleTimeoutSeconds: 2700
+  idleTimeoutSeconds: 3600
+  methodOrder:
+    - remote
+    - handoff
+    - snapcompact
+    - shake
+    - soft
+  experimentalContextManagement: false
 ttsr:
   contextMode: discard
   repeatMode: once
@@ -69,6 +80,8 @@ mnemopi:
   scoping: per-project-tagged
   polyphonicRecall: true
   proactiveLinking: true
+  autoRecall: true
+  recallRelevance: on
 computer:
   enabled: true
 github:
@@ -90,11 +103,20 @@ task:
   enableLsp: true
   disabledAgents:
     - codex-rescue
+  perCallModel: "on"
+  agentModelOverrides:
+    code-explorer: "@smol"
+  showResolvedModelBadge: true
+  eager: preferred
+  maxRecursionDepth: 3
+  maxEffort: xhigh
+  agentSoftRequestBudget:
+    task: 400
 providers:
   cacheWarming: streaming
 advisor:
   enabled: true
-  syncBacklog: "1"
+  syncBacklog: "off"
 lsp:
   diagnosticsOnEdit: true
 claudeResets:
@@ -133,3 +155,16 @@ disabledExtensions:
   - slash-command:codex:setup
   - slash-command:codex:status
   - slash-command:codex:transfer
+update:
+  auto: true
+defaultThinkingLevel: high
+display:
+  showTokenUsage: true
+  showTurnTime: true
+  cacheMissMarker: true
+power:
+  sleepPrevention: system
+input:
+  confirmClear: double
+  confirmExit: double
+  confirmInterrupt: true
