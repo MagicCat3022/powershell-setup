@@ -63,12 +63,12 @@ is a URL built from the absolute path.
   user-facing and that a user reaches it in normal use. Measure (logs, timings, server guards)
   before reasoning from the code shape. A list of minor caveats hides the one real defect.
 - **Commit as the work goes.** Commit each finished slice in its own small commit, without
-  asking. Run the tests at the branch head, not at each commit. When a commit in the middle of a
-  branch goes red, a later commit fixes it. Work on a feature branch, never on the integration
-  branch or `main`. Push only when asked.
-- **Size checks to the change.** Run the specs of the changed code. Before a run, probe, or
-  audit that should take more than 10 minutes or load the machine, state the estimate and a
-  smaller check, and run the smaller one unless the user asks for more.
+  asking. When a commit in the middle of a branch goes red, a later commit fixes it. Work on a
+  feature branch, never on the integration branch or `main`. Push only when asked.
+- **Size checks to the change.** Run the existing specs of the changed code once, when the work
+  is done. Before a run, probe, or audit that should take more than 10 minutes or load the
+  machine, state the estimate and a smaller check, and run the smaller one unless the user asks
+  for more.
 - **Report long waits.** Before waiting on a subagent or a background job, tell the user what it
   does and how long it should take. When it runs past 10 minutes, end the turn with a status
   line. Its result arrives on its own and starts the next turn.
@@ -102,28 +102,24 @@ A test checks one behaviour a caller relies on, at a **seam**: the public interf
 caller sees the result (a return value, a request body, a callback argument, rendered output).
 Repo skills name each repo's seams and the exceptions.
 
-- **List the behaviours before writing tests:** each behaviour, its seam, and the total count.
-  Write those tests and stop. A refactor adds no test. A fix adds the one test that fails
-  without it. A behaviour change updates the assertions it breaks.
-- **One test per behaviour, and each names its break:** the production change that turns it
-  red. A second test of the same behaviour needs a different break. A test whose only break is
-  one no correct caller would notice is deleted.
-- **Prove the break.** Change the line, confirm exactly the intended tests go red, restore.
-  Copy the file aside first and restore from the copy. Never restore with
-  `git checkout -- <file>`, not even as a fallback in a chain: it reverts to HEAD and discards
-  uncommitted work. Mutate only while no other test run reads the tree.
-- **Expected values come from outside the code:** a literal the contract fixes, a hand-worked
-  example, a message a user reads. Asserting a mock call is fine when the expected argument is
-  such a literal. An expression lifted from the implementation is a tautology.
-- **Mock the platform only:** network, storage, clock, randomness, document state. A repo skill
-  can name more mock exceptions, such as a hook layer; those are mocked too. The code's other
-  modules run for real.
-- **Boundaries come from documented limits:** one case at the limit and one just past it, per
-  limit. An input a correct caller cannot produce gets no test.
-- **A refactor leaves every test unchanged.** A test that needs an edit after a change that keeps
-  every behaviour is coupled; rewrite it at the seam.
-- **Test shared logic once,** in the helper's own spec. A caller that only passes values to the
-  helper gets no new spec.
+- **Decide first whether the change needs a test.** It needs one only for a plausible bug you
+  can name that a user or caller would report. A default, an option list, a label, a static
+  render, a value the code only forwards, and a defect the branch itself introduced get no
+  test. When no such bug exists, write no test and say so. A UI choice gets a screenshot, not a
+  spec. A behaviour change updates the assertions it breaks.
+- **Each test names its break:** the bug a user or caller would report. "The default changed"
+  or "the label changed" is not such a bug. A second test needs a different break.
+- **Prove the breaks in one batch.** Run the new and changed tests once on the base commit and
+  once at HEAD: each fails on the base and passes at HEAD. Add a regression-guard test only
+  when the user asks. Run the base in its own tree (`git worktree` or `git archive`), never by
+  undoing the change in the working tree. A repo's conventions skill can name a script that
+  does this.
+- **Mock the platform only:** network, storage, clock, randomness, document state, and the
+  exceptions a repo skill names, such as a hook layer. The code's other modules run for real.
+- **Boundaries come from documented limits:** one case at the limit and one just past it.
+- **A refactor adds no test and changes none.** A test that a refactor breaks is coupled;
+  rewrite it at the seam.
+- **Test shared logic once,** in the helper's own spec.
 
 Three anti-patterns, each a test that passes while it protects nothing:
 
@@ -235,20 +231,5 @@ any repo. A subagent brief for that work names the skill.
   stays in the session scratchpad.
 - A document for a ticket goes in `{{WORK}}/docs/<KEY>_<slug>/`, such as
   `docs/ABC-123_extend_timeout`.
-- Create no other folder in the `{{WORK}}` root.
-
-### Semantic code search
-
-When `{{WORK}}/code-index` exists, it is a CocoIndex project holding a vector index over the work
-repos. Use it to find where a behaviour lives, the existing pattern before writing a new one, or
-how another repo handles the same concern. Use grep for an exact symbol, file name, or string.
-
-```bash
-cd {{WORK}}/code-index && uv run cocoindex update main.py      # refresh before the first search of a task
-cd {{WORK}}/code-index && uv run python search.py "where is the SSO redirect handled" --repo <repo> -k 10
-```
-
-Drop `--repo` to search every repo; `--full` prints whole chunks. Each hit prints a score,
-`repo/path:start-end`, and a preview. Open the file at that range before relying on a hit, since
-a chunk can cut a function in half. Refresh again after a task that adds or renames files. A new
-repo is one line in the `REPOS` dict in `main.py`, then a refresh.
+- Never put a worktree or a ticket document in the `{{WORK}}` root. A new root folder holds a
+  lasting repo or tool.

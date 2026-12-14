@@ -72,6 +72,7 @@ Then walk each entry point through these probes. Check each one against the code
 | Other writers | Import, clone, rerun, cascades, scheduled jobs: do they bypass or break the new rule? |
 | Lifecycle | StrictMode double mount, an always-mounted dialog reopened, a refetch landing while a dialog closes, unmount mid-request. |
 | Permissions in the UI | Each control's enabled state for each persona matches what the server allows. |
+| Shared state across contexts | Does the new write happen where the action cannot run (hidden iframe, popup, bridge page, duplicate tab)? Probe with the real library's timing (msal-browser's redirect promise rejects after 30 s), not a stub that settles at once. |
 
 Rank the suspicions by likely user impact and work down the list.
 
@@ -84,6 +85,11 @@ Rank the suspicions by likely user impact and work down the list.
   result. Record enough to repeat it.
 - **Prove the spec discriminates.** Where a fix is a one-line change, apply it in the scratch
   worktree and show the spec turns green, then revert it there.
+- **Run a mutation loop as an async Bash job from the start** (omp: `bash` with `async: true`;
+  Claude Code: `run_in_background`). Do not edit the scratch tree while it runs: an edit changes
+  the code a pending mutation tests.
+- **Move probe and repro files out of the scratch tree before the lint gate** (step 6). The
+  gate counts untracked files, so a probe file left in the tree shows as a finding.
 - A suspicion that does not reproduce goes to "Probed, no defect" with one line on what was
   checked. That list shows coverage.
 
