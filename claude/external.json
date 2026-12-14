@@ -30,10 +30,6 @@
       "source": "github.com/atlassian/atlassian-mcp-server/skills/capture-tasks-from-meeting-notes"
     },
     {
-      "name": "ccc",
-      "source": "github.com/cocoindex-io/cocoindex-code/skills/ccc"
-    },
-    {
       "name": "choreograph",
       "source": "github.com/emilkowalski/skills/skills/choreograph"
     },
