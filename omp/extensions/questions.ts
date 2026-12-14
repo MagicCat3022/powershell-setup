@@ -1,0 +1,803 @@
+/**
+ * Numbered decision questions (Q<n>) from the main agent to the user, kept in a file outside the
+ * transcript. Main opens, updates, and closes them with the `question` tool. The user reads the
+ * full context and answers with /questions or Alt+Q. Each session sees only the questions opened in
+ * it or in a session it was forked, branched, or moved from; numbers stay one global sequence. Each
+ * answer is written to the store before it is sent as one message, and counts as delivered once the
+ * session history holds it.
+ *
+ * When OMP_DOCS_DIR names a folder of ticket documents, an answer to a question with a ticket is
+ * also appended under the `User's words` heading of `<OMP_DOCS_DIR>/<ticket>_<slug>/task.md`.
+ * Without OMP_DOCS_DIR the extension writes no file but its own store.
+ */
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+export const TOOL = "question";
+export const ANSWER_TYPE = "questions.answer";
+const DEFAULT_FILE = path.join(os.homedir(), ".omp", "agent", "questions.json");
+const FIRST_NUMBER = 1;
+export const CLOSE = "Close";
+const BACK = "Back to the open questions";
+
+export type Status = "open" | "answered" | "withdrawn";
+export interface Option {
+	label: string;
+	recommended?: boolean;
+}
+export interface Change {
+	revision: number;
+	at: string;
+	fields: string[];
+	note?: string;
+}
+export interface Answer {
+	seq: number;
+	at: string;
+	/** The revision the user read when they answered. */
+	revision: number;
+	choice?: string;
+	/** The user's typed text, verbatim. */
+	words?: string;
+	/** The session the user answered in, which the message goes to. */
+	sessionId: string;
+	delivered: boolean;
+}
+export interface Question {
+	number: number;
+	ticket?: string;
+	question: string;
+	options: Option[];
+	context: string;
+	status: Status;
+	revision: number;
+	readRevision: number;
+	sessionId: string;
+	cwd: string;
+	openedAt: string;
+	changes: Change[];
+	answers: Answer[];
+	closedAt?: string;
+	closeNote?: string;
+}
+export interface Store {
+	next: number;
+	questions: Question[];
+}
+
+interface Params {
+	action: "open" | "update" | "close" | "list";
+	number?: number;
+	ticket?: string;
+	question?: string;
+	options?: Option[];
+	context?: string;
+	change?: string;
+	status?: "answered" | "withdrawn";
+	answer?: string;
+}
+
+export function load(file: string): Store {
+	if (!fs.existsSync(file)) return { next: FIRST_NUMBER, questions: [] };
+	return JSON.parse(fs.readFileSync(file, "utf8")) as Store;
+}
+
+function save(file: string, store: Store): void {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const temp = `${file}.${process.pid}.tmp`;
+	fs.writeFileSync(temp, `${JSON.stringify(store, null, "\t")}\n`);
+	// On Windows a scanner can hold the target for a moment after the last write; the rename then
+	// fails with EPERM. The check file hit this once. Retry for up to half a second.
+	for (let attempt = 1; ; attempt++) {
+		try {
+			fs.renameSync(temp, file);
+			return;
+		} catch (error) {
+			if (attempt === 25 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+		}
+	}
+}
+
+function mutate<T>(file: string, change: (store: Store) => T): T {
+	const store = load(file);
+	const result = change(store);
+	save(file, store);
+	return result;
+}
+
+const find = (store: Store, number: number) => store.questions.find(q => q.number === number);
+const label = (q: Question) => `Q${q.number}${q.ticket ? ` (${q.ticket})` : ""}`;
+const stamp = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+interface SessionHeader {
+	type?: string;
+	id?: string;
+	parentSession?: string;
+}
+/** The parts of `ctx.sessionManager` the scope reads. */
+interface SessionView {
+	getSessionId(): string;
+	getHeader?(): SessionHeader | null | undefined;
+	getSessionDir?(): string;
+}
+
+/** The header line of a session file, or undefined when the file is gone or does not start with one. */
+function readHeader(file: string): SessionHeader | undefined {
+	if (!fs.existsSync(file)) return undefined;
+	const fd = fs.openSync(file, "r");
+	try {
+		const buffer = Buffer.alloc(64 * 1024);
+		const size = fs.readSync(fd, buffer, 0, buffer.length, 0);
+		const header = JSON.parse(buffer.toString("utf8", 0, size).split("\n", 1)[0]) as SessionHeader;
+		return header.type === "session" ? header : undefined;
+	} catch {
+		return undefined;
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+/**
+ * The current session id and every `parentSession` ancestor of it. Fork, /branch, and a lease
+ * conflict each give the conversation a new session id whose header points at the old one, as a
+ * session id or as a session file path, so questions opened under an older id stay this session's.
+ * An id parent is looked up as `<timestamp>_<id>.jsonl` in the session directory; a parent that
+ * cannot be read still counts when its id is known, and ends the walk.
+ */
+export function lineage(sessions: SessionView): Set<string> {
+	const ids = new Set([sessions.getSessionId()]);
+	const dir = sessions.getSessionDir?.();
+	let parent = sessions.getHeader?.()?.parentSession;
+	while (parent) {
+		const ref: string = parent;
+		const isPath = /[\\/]/.test(ref) || ref.endsWith(".jsonl");
+		const name = !isPath && dir && fs.existsSync(dir) ? fs.readdirSync(dir).find(n => n.endsWith(`_${ref}.jsonl`)) : undefined;
+		const header = isPath ? readHeader(ref) : name ? readHeader(path.join(dir!, name)) : undefined;
+		const id = header?.id ?? (isPath ? undefined : ref);
+		if (!id || ids.has(id)) break;
+		ids.add(id);
+		parent = header?.parentSession;
+	}
+	return ids;
+}
+
+/** The line main ends its reply with, and the line the widget shows. */
+export const readyLine = (q: Question) => `${label(q)}: ${q.question.replace(/\s+/g, " ")}`;
+
+function summary(a: Answer): string {
+	const parts = [a.choice ? `picked "${a.choice}"` : "", a.words ? `wrote "${a.words.replace(/\s+/g, " ")}"` : ""];
+	return `${parts.filter(Boolean).join("; ")}${a.delivered ? "" : " (not delivered yet)"}`;
+}
+
+const localDate = (iso: string) => {
+	const d = new Date(iso);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/**
+ * Appends an answer under the `User's words` heading of its ticket's task.md, in the folder
+ * `<docsDir>/<ticket>_*` (or `<docsDir>/<ticket>` when the ticket is a folder name). Does nothing
+ * when the question has no ticket, the folder or task.md is missing, the heading is missing, or the
+ * section already holds a line for this Q<n> with the same text.
+ */
+export function recordAnswer(docsDir: string, q: Question, a: Answer): void {
+	if (!q.ticket || !fs.existsSync(docsDir)) return;
+	const folder = fs
+		.readdirSync(docsDir)
+		.find(name => (name === q.ticket || name.startsWith(`${q.ticket}_`)) && fs.existsSync(path.join(docsDir, name, "task.md")));
+	if (!folder) return;
+	const file = path.join(docsDir, folder, "task.md");
+	const text = fs.readFileSync(file, "utf8");
+	const eol = text.includes("\r\n") ? "\r\n" : "\n";
+	const lines = text.split(/\r?\n/);
+	const start = lines.findIndex(l => /^##\s+User's words\s*$/.test(l));
+	if (start < 0) return;
+	let end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l));
+	if (end < 0) end = lines.length;
+	// Words keep their line breaks; continuation lines are indented to stay in the list item.
+	const words = a.words ? `; words: "${a.words.replace(/\r?\n/g, `${eol}  `)}"` : "";
+	const entry = `Q${q.number}: ${a.choice ? `"${a.choice}"` : "no pick"}${words}${a.seq > 1 ? " (revised)" : ""}`;
+	const existing: string[] = [];
+	for (const l of lines.slice(start + 1, end)) {
+		if (l.startsWith("  ") && existing.length) existing[existing.length - 1] += `${eol}${l}`;
+		else existing.push(l);
+	}
+	if (existing.some(l => l.replace(/^- [^,]*, /, "") === entry)) return;
+	let at = end;
+	while (at > start + 1 && !lines[at - 1].trim()) at--;
+	const insert = [`- ${localDate(a.at)}, ${entry}`];
+	if (at === start + 1) insert.unshift("");
+	if (at === end && end < lines.length) insert.push("");
+	lines.splice(at, 0, ...insert);
+	fs.writeFileSync(file, lines.join(eol));
+}
+
+// ── markdown to the HTML the form renders ───────────────────────────────────
+
+function inline(text: string): string {
+	return text
+		.split(/(`[^`]+`)/)
+		.map((part, i) =>
+			i % 2
+				? `<code>${esc(part.slice(1, -1))}</code>`
+				: esc(part)
+						.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+						.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1 ($2)"),
+		)
+		.join("");
+}
+
+/** Headings, paragraphs, flat lists, block quotes, fenced code, and tables. */
+export function markdownToHtml(markdown: string): string {
+	const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+	const out: string[] = [];
+	let paragraph: string[] = [];
+	let quote: string[] = [];
+	let list: { tag: "ul" | "ol"; items: string[] } | undefined;
+	const flush = () => {
+		if (paragraph.length) out.push(`<p>${inline(paragraph.join(" "))}</p>`);
+		if (quote.length) out.push(`<blockquote><p>${inline(quote.join(" "))}</p></blockquote>`);
+		if (list) out.push(`<${list.tag}>${list.items.map(item => `<li>${inline(item)}</li>`).join("")}</${list.tag}>`);
+		paragraph = [];
+		quote = [];
+		list = undefined;
+	};
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i];
+		const fence = /^\s*(```|~~~)/.exec(line);
+		if (fence) {
+			flush();
+			const code: string[] = [];
+			while (++i < lines.length && !lines[i].trim().startsWith(fence[1])) code.push(lines[i]);
+			out.push(`<pre>${esc(code.join("\n"))}</pre>`);
+			continue;
+		}
+		const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+		if (heading) {
+			flush();
+			out.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`);
+			continue;
+		}
+		if (/^\s*\|/.test(line)) {
+			flush();
+			const rows: string[][] = [];
+			for (; i < lines.length && /^\s*\|/.test(lines[i]); i++) {
+				if (/^[\s|:-]+$/.test(lines[i]) && lines[i].includes("-")) continue;
+				rows.push(lines[i].trim().replace(/^\||\|$/g, "").split("|").map(cell => inline(cell.trim())));
+			}
+			i--;
+			const [head, ...body] = rows;
+			const row = (cells: string[], tag: string) => `<tr>${cells.map(cell => `<${tag}>${cell}</${tag}>`).join("")}</tr>`;
+			out.push(`<table>${row(head, "th")}${body.map(cells => row(cells, "td")).join("")}</table>`);
+			continue;
+		}
+		const item = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+		if (item) {
+			const tag = /\d/.test(item[1]) ? "ol" : "ul";
+			if (paragraph.length || quote.length || (list && list.tag !== tag)) flush();
+			list ??= { tag, items: [] };
+			list.items.push(item[2]);
+			continue;
+		}
+		if (!line.trim()) {
+			flush();
+			continue;
+		}
+		if (list && /^\s+\S/.test(line)) {
+			list.items[list.items.length - 1] += ` ${line.trim()}`;
+			continue;
+		}
+		const quoted = /^\s*>\s?(.*)$/.exec(line);
+		if (quoted) {
+			if (paragraph.length || list) flush();
+			quote.push(quoted[1]);
+			continue;
+		}
+		if (quote.length || list) flush();
+		paragraph.push(line.trim());
+	}
+	flush();
+	return out.join("\n");
+}
+
+// ── forms and messages ──────────────────────────────────────────────────────
+
+function header(q: Question): string[] {
+	return [`<h2>${esc(label(q))}</h2>`, `<p><strong>${inline(q.question)}</strong></p>`];
+}
+
+function changesSince(q: Question, lastRead: number): string {
+	const changes = lastRead > 0 ? q.changes.filter(c => c.revision > lastRead) : [];
+	if (!changes.length) return "";
+	const rows = changes.map(c => {
+		const what = c.fields.length ? `changed ${c.fields.join(", ")}` : "no field changed";
+		return `<li>${stamp(c.at)}: ${what}${c.note ? `. ${inline(c.note)}` : ""}</li>`;
+	});
+	return `<blockquote><p><strong>Changed since you last read it</strong></p><ul>${rows.join("")}</ul></blockquote>`;
+}
+
+function answersHtml(q: Question): string {
+	if (!q.answers.length) return "";
+	const rows = q.answers.map(a => `<li>${stamp(a.at)}: ${esc(summary(a))}</li>`);
+	return `<h3>Your answers</h3><ul>${rows.join("")}</ul>`;
+}
+
+/** What the user picked and typed before leaving a form with Esc. */
+export interface Draft {
+	choice?: string;
+	words?: string;
+}
+
+/**
+ * The first form: question, context, and options. The box for the user's own words comes in the
+ * second form, after a listed pick, unless `withWords`: a draft already holds words, or the
+ * question lists no options to pick.
+ */
+export function answerForm(q: Question, lastRead: number, draft: Draft | undefined, withWords: boolean): string {
+	const radios = q.options.map(
+		(o, i) =>
+			`<label><input type="radio" name="choice" value="opt-${i + 1}"${o.label === draft?.choice ? " checked" : ""}> ${esc(o.label)}${o.recommended ? " (recommended)" : ""}</label>`,
+	);
+	return [
+		"<form>",
+		...header(q),
+		changesSince(q, lastRead),
+		markdownToHtml(q.context),
+		answersHtml(q),
+		`<fieldset><legend>${esc(label(q))}: your answer</legend>`,
+		...radios,
+		withWords ? `<label>Your words (optional) <textarea name="words">${esc(draft?.words ?? "")}</textarea></label>` : "",
+		"</fieldset>",
+		withWords ? NEW_LINE_HINT : "<p>Pick an option and Submit; a box for your own words comes next.</p>",
+		"<p>Esc closes this form and keeps what you typed for next time. Decline or Cancel, next to Submit, closes it and drops it. None of them stops the main agent.</p>",
+		"</form>",
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
+/** Enter submits the form; Ctrl+J types a new line in its text box. */
+const NEW_LINE_HINT = "<p>Ctrl+J starts a new line in your words.</p>";
+
+/** The second form: the user's own words for the option they picked. */
+export function wordsForm(q: Question, choice: string, words: string | undefined): string {
+	return [
+		"<form>",
+		...header(q),
+		`<p>You picked: <strong>${esc(choice)}</strong></p>`,
+		`<label>Your words (optional) <textarea name="words">${esc(words ?? "")}</textarea></label>`,
+		NEW_LINE_HINT,
+		"<p>Submit sends your answer, with or without words. Esc goes back to the list and keeps your pick and words for next time. Decline or Cancel drops both. None of them stops the main agent.</p>",
+		"</form>",
+	].join("\n");
+}
+
+export function viewForm(q: Question): string {
+	const options = q.options.map(o => `<li>${esc(o.label)}${o.recommended ? " (recommended)" : ""}</li>`);
+	const closed = `${q.status}${q.closedAt ? ` ${stamp(q.closedAt)}` : ""}${q.closeNote ? `: ${q.closeNote}` : ""}`;
+	return [
+		"<form>",
+		...header(q),
+		`<p>Status: ${inline(closed)}</p>`,
+		options.length ? `<h3>Options</h3><ul>${options.join("")}</ul>` : "",
+		markdownToHtml(q.context),
+		answersHtml(q),
+		`<label><input type="checkbox" name="again" value="yes"> Answer ${esc(label(q))} again</label>`,
+		"<p>Esc, Decline, or Cancel goes back to the list.</p>",
+		"</form>",
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
+function answerText(q: Question, a: Answer, wasWithdrawn: boolean): string {
+	const lines = [
+		a.seq > 1
+			? `Revised answer to ${label(q)} from /questions (answer ${a.seq}; it replaces the earlier one).`
+			: `Answer to ${label(q)} from /questions.`,
+		`Question: ${q.question}`,
+	];
+	if (a.revision !== q.revision) lines.push(`The user answered revision ${a.revision}; the question is now at revision ${q.revision}.`);
+	if (wasWithdrawn) lines.push("This question was withdrawn; the user answered it anyway.");
+	lines.push(a.choice ? `Picked option: "${a.choice}"` : "Picked option: none");
+	lines.push(a.words ? `User's words, verbatim to the end of this message:\n${a.words}` : "User's words: none");
+	return lines.join("\n");
+}
+
+type FormData = Record<string, string | number | string[] | boolean | undefined>;
+interface FormNote {
+	option?: string;
+	text: string;
+}
+/** What the host hands `onAbandon` when a form closes through its abort signal. */
+interface FormDraft {
+	data: FormData;
+	notes?: FormNote[];
+}
+
+function readReply(q: Question, data: FormData, notes: FormNote[] | undefined): Draft {
+	const raw = typeof data.choice === "string" ? data.choice.trim() : "";
+	const picked = /^opt-(\d+)$/.exec(raw);
+	const typed = typeof data.words === "string" ? data.words.trim() : "";
+	const noted = (notes ?? []).map(n => `Note on "${n.option ?? "option"}": ${n.text.trim()}`);
+	const words = [picked ? "" : raw, typed, ...noted].filter(Boolean).join("\n\n");
+	return { choice: picked ? q.options[Number(picked[1]) - 1]?.label : undefined, words: words || undefined };
+}
+
+/**
+ * Says whether raw terminal input is a plain Esc: "press", "release", or undefined for anything else.
+ * Terminals send a bare ESC byte, or CSI 27 u under the kitty keyboard protocol, which is also the form
+ * omp turns a Windows win32-input-mode Esc into. A CSI u modifier carries Shift, Alt, Ctrl, Super,
+ * Hyper, and Meta in its low six bits and Caps Lock and Num Lock above them; only the lock bits keep
+ * it a plain Esc. Event type 3 is a key release.
+ */
+export function escapeKey(data: string): "press" | "release" | undefined {
+	if (data === "\x1b") return "press";
+	const csi = /^\x1b\[27(?::\d*)*(?:;(\d+)(?::(\d))?)?u$/.exec(data);
+	if (!csi || ((Number(csi[1] ?? 1) - 1) & 0b111111) !== 0) return undefined;
+	return csi[2] === "3" ? "release" : "press";
+}
+
+// ── tool ────────────────────────────────────────────────────────────────────
+
+function listText(store: Store, scope: Set<string>): string {
+	const mine = store.questions.filter(q => scope.has(q.sessionId));
+	const open = mine.filter(q => q.status === "open");
+	const closed = mine.filter(q => q.status !== "open").slice(-10);
+	const lines = [`Next number: Q${store.next}.`, open.length ? "Open in this session:" : "Open in this session: none.", ...open.map(readyLine)];
+	if (closed.length) lines.push("Recently closed:");
+	for (const q of closed) {
+		const last = q.answers[q.answers.length - 1];
+		lines.push(`- ${label(q)} ${q.status}${last ? `: ${summary(last)}` : q.closeNote ? `: ${q.closeNote}` : ""}`);
+	}
+	return lines.join("\n");
+}
+
+function runTool(file: string, docsDir: string | undefined, p: Params, sessionId: string, cwd: string, scope: Set<string>): { text: string; error?: true } {
+	if (p.action === "list") return { text: listText(load(file), scope) };
+	const fail = (text: string) => ({ text, error: true as const });
+	if (p.action === "open") {
+		if (!p.question?.trim() || !p.context?.trim()) return fail("open needs question and context.");
+		if ((p.options ?? []).filter(o => o.recommended).length > 1) return fail("Mark at most one option recommended.");
+		return mutate(file, store => {
+			const number = p.number ?? store.next;
+			if (number < store.next) return fail(`Q${number} is below the next free number Q${store.next}. Numbers never repeat.`);
+			store.next = number + 1;
+			const q: Question = {
+				number,
+				ticket: p.ticket,
+				question: p.question!.trim(),
+				options: p.options ?? [],
+				context: p.context!,
+				status: "open",
+				revision: 1,
+				readRevision: 0,
+				sessionId,
+				cwd,
+				openedAt: new Date().toISOString(),
+				changes: [],
+				answers: [],
+			};
+			store.questions.push(q);
+			return {
+				text: `Opened ${label(q)}. The answer arrives as a message that starts "Answer to Q${number}". End your reply with this line:\n${readyLine(q)}`,
+			};
+		});
+	}
+	if (p.number === undefined) return fail(`${p.action} needs number.`);
+	const result = mutate(file, store => {
+		const q = find(store, p.number!);
+		if (!q) return fail(`Q${p.number} does not exist.`);
+		if (q.status !== "open") return fail(`${label(q)} is already ${q.status}. Open a new question instead.`);
+		if (p.action === "update") {
+			const fields: string[] = [];
+			for (const field of ["ticket", "question", "options", "context"] as const) {
+				if (p[field] === undefined || JSON.stringify(p[field]) === JSON.stringify(q[field])) continue;
+				(q as unknown as Record<string, unknown>)[field] = p[field];
+				fields.push(field);
+			}
+			if (!fields.length && !p.change) return fail("update changed nothing. Pass the changed fields or a change note.");
+			q.revision++;
+			q.changes.push({ revision: q.revision, at: new Date().toISOString(), fields, note: p.change });
+			return { text: `Updated ${label(q)} to revision ${q.revision}. The user sees it as changed. End your reply with this line:\n${readyLine(q)}` };
+		}
+		if (p.status === "withdrawn") {
+			q.status = "withdrawn";
+			q.closedAt = new Date().toISOString();
+			q.closeNote = p.change;
+			return { text: `Withdrew ${label(q)}.` };
+		}
+		if (p.status === "answered") {
+			if (!p.answer?.trim()) return fail("close answered needs answer: the user's exact words.");
+			const at = new Date().toISOString();
+			const a: Answer = { seq: q.answers.length + 1, at, revision: q.revision, words: p.answer, sessionId, delivered: true };
+			q.answers.push(a);
+			q.status = "answered";
+			q.closedAt = at;
+			return { text: `Recorded the answer to ${label(q)}.`, recorded: { q, a } };
+		}
+		return fail("close needs status: answered or withdrawn.");
+	});
+	if (docsDir && "recorded" in result) recordAnswer(docsDir, result.recorded.q, result.recorded.a);
+	return result;
+}
+
+// ── wiring ──────────────────────────────────────────────────────────────────
+
+export default function questions(pi: ExtensionAPI): void {
+	const file = process.env.OMP_QUESTIONS_FILE || DEFAULT_FILE;
+	const docsDir = process.env.OMP_DOCS_DIR || undefined;
+	const z = pi.zod;
+	pi.setLabel("Decision questions (Q<n>)");
+
+	// Lineage by session id: a session's header, and so its ancestors, never change.
+	const lineages = new Map<string, Set<string>>();
+	const scope = (ctx: ExtensionContext) => {
+		const id = ctx.sessionManager.getSessionId();
+		let ids = lineages.get(id);
+		if (!ids) lineages.set(id, (ids = lineage(ctx.sessionManager)));
+		return ids;
+	};
+	const mine = (ctx: ExtensionContext, store: Store) => {
+		const ids = scope(ctx);
+		return store.questions.filter(q => ids.has(q.sessionId));
+	};
+	const isChanged = (q: Question) => q.readRevision > 0 && q.revision > q.readRevision;
+
+	/** The status count and the above-prompt list of this session's open questions. */
+	const publish = (ctx: ExtensionContext) => {
+		const open = mine(ctx, load(file)).filter(q => q.status === "open");
+		const changed = open.filter(isChanged).length;
+		const parts = [open.length ? `${open.length} open` : "", changed ? `${changed} changed` : ""].filter(Boolean);
+		ctx.ui.setStatus("questions", parts.length ? ctx.ui.theme.fg("warning", `Questions: ${parts.join(", ")}`) : undefined);
+		const lines = open.map(q => (isChanged(q) ? readyLine(q).replace(": ", " [changed]: ") : readyLine(q)));
+		ctx.ui.setWidget("questions", lines.length ? lines : undefined, { placement: "aboveEditor" });
+	};
+
+	/** Marks this session's answers delivered once its history holds them. */
+	const reconcile = (ctx: ExtensionContext) => {
+		const ids = scope(ctx);
+		const mine = (store: Store) =>
+			store.questions.flatMap(q => q.answers.filter(a => !a.delivered && ids.has(a.sessionId)).map(a => ({ q, a })));
+		const pending = mine(load(file));
+		if (!pending.length) return;
+		const seen = new Set<string>();
+		for (const entry of ctx.sessionManager.getBranch() as { type: string; customType?: string; details?: { number: number; seq: number } }[]) {
+			if (entry.type === "custom_message" && entry.customType === ANSWER_TYPE && entry.details) {
+				seen.add(`${entry.details.number}.${entry.details.seq}`);
+			}
+		}
+		if (!pending.some(({ q, a }) => seen.has(`${q.number}.${a.seq}`))) return;
+		mutate(file, store => {
+			for (const { q, a } of mine(store)) if (seen.has(`${q.number}.${a.seq}`)) a.delivered = true;
+		});
+	};
+
+	pi.registerTool({
+		name: TOOL,
+		label: "Question",
+		loadMode: "essential",
+		approval: "write",
+		description: [
+			"Numbered decision questions to the user (Q<n>), kept outside the chat. The user reads and answers them with /questions or Alt+Q, which show only this session's questions; each answer arrives as a message that starts \"Answer to Q<n>\".",
+			"- open: question (the 1-2 lines you would write in chat), context (markdown: what the question is, why you ask, what it blocks, the reasoning behind the recommendation), options (short labels, at most one recommended), optional ticket. Returns the number and the line to end your reply with. Pass number only to record a number used outside this tool.",
+			"- update: number, the fields that changed, and change (what changed and why). Keeps the number; the user sees it as changed.",
+			"- close: number and status withdrawn (change = the reason), or status answered with answer = the user's exact words when they answered outside /questions.",
+			"- list: the next number, this session's open questions (one line each, as you would end a reply with), and its recent answers, each marked when it has not reached you yet. Run it at session start to pick up an answer that never arrived.",
+		].join("\n"),
+		parameters: z.object({
+			action: z.enum(["open", "update", "close", "list"]),
+			number: z.number().int().optional().describe("Q number: required for update and close"),
+			ticket: z.string().optional().describe("Ticket key, such as ABC-123"),
+			question: z.string().optional().describe("Short question, 1-2 lines"),
+			options: z
+				.array(z.object({ label: z.string(), recommended: z.boolean().optional() }))
+				.optional()
+				.describe("Answer options; mark the recommended one"),
+			context: z.string().optional().describe("Markdown: what, why, what it blocks, reasoning for the recommendation"),
+			change: z.string().optional().describe("update: what changed and why; close withdrawn: the reason"),
+			status: z.enum(["answered", "withdrawn"]).optional().describe("close only"),
+			answer: z.string().optional().describe("close answered: the user's exact words"),
+		}),
+		async execute(_toolCallId: string, params: Params, _signal: unknown, _onUpdate: unknown, ctx: ExtensionContext) {
+			if (ctx.agent.kind !== "main") {
+				return {
+					content: [{ type: "text", text: "The question tool works only in the main session. Put the question to your parent agent instead." }],
+					isError: true,
+				};
+			}
+			reconcile(ctx);
+			const result = runTool(file, docsDir, params, ctx.sessionManager.getSessionId(), ctx.cwd, scope(ctx));
+			publish(ctx);
+			return { content: [{ type: "text", text: result.text }], isError: result.error };
+		},
+	});
+
+	// Drafts the user left with Esc, by question number, so the form opens with them next time.
+	const drafts = new Map<number, Draft>();
+
+	/**
+	 * Shows one /questions dialog and closes it on Esc; `escaped` says Esc closed it. The form's own
+	 * Esc only hands the keys back to the composer and leaves the form open, so the next Esc reached
+	 * the composer and stopped main's turn. A terminal input listener sees each key before any dialog
+	 * or the composer does; this one swallows Esc and closes the dialog through its abort signal.
+	 */
+	const closeOnEsc = async <T>(ctx: ExtensionContext, show: (signal: AbortSignal) => Promise<T>): Promise<{ value: T; escaped: boolean }> => {
+		const closer = new AbortController();
+		const stop = ctx.ui.onTerminalInput(data => {
+			const esc = escapeKey(data);
+			if (esc === "press") closer.abort();
+			return esc ? { consume: true } : undefined;
+		});
+		try {
+			const value = await show(closer.signal);
+			return { value, escaped: closer.signal.aborted };
+		} finally {
+			stop();
+		}
+	};
+
+	/**
+	 * Shows one answer form. Submit gives its data, Esc gives the data at that moment, and Decline or
+	 * Cancel give nothing. On Esc omp's `onAbandon` reports only the fields that differ from the
+	 * form's opening values, and is not called when none does, so `opened` supplies the rest.
+	 */
+	const askForm = async (ctx: ExtensionContext, html: string, opened: FormData): Promise<{ escaped: boolean; data: FormData; notes?: FormNote[] } | undefined> => {
+		let left: FormDraft | undefined;
+		const { value: reply, escaped } = await closeOnEsc(ctx, signal =>
+			ctx.ui.declinableFormDialog!(html, {
+				signal,
+				onAbandon: (draft: FormDraft) => {
+					left = draft;
+				},
+			}),
+		);
+		if (reply && typeof reply !== "string") return { escaped: false, data: reply.data as FormData, notes: reply.notes as FormNote[] | undefined };
+		return escaped ? { escaped, data: { ...opened, ...left?.data }, notes: left?.notes } : undefined;
+	};
+
+	const keep = (number: number, draft: Draft) => {
+		if (draft.choice || draft.words) drafts.set(number, draft);
+	};
+
+	const answer = async (ctx: ExtensionContext, number: number, again: boolean) => {
+		const shown = mutate(file, store => {
+			const q = find(store, number)!;
+			const lastRead = q.readRevision;
+			q.readRevision = q.revision;
+			return { q: structuredClone(q), lastRead };
+		});
+		publish(ctx);
+		const draft = drafts.get(number);
+		drafts.delete(number);
+		const withWords = !!draft?.words || shown.q.options.length === 0;
+		const picked = shown.q.options.findIndex(o => o.label === draft?.choice);
+		const first = await askForm(ctx, answerForm(shown.q, shown.lastRead, draft, withWords), {
+			...(picked >= 0 ? { choice: `opt-${picked + 1}` } : {}),
+			...(withWords ? { words: draft?.words ?? "" } : {}),
+		});
+		if (!first) return;
+		let { choice, words } = readReply(shown.q, first.data, first.notes);
+		if (first.escaped) return keep(number, { choice, words });
+		if (choice && !withWords) {
+			// Notes from the first form start the words, so the user sees them before sending.
+			const second = await askForm(ctx, wordsForm(shown.q, choice, words), { words: words ?? "" });
+			if (!second) return;
+			words = typeof second.data.words === "string" && second.data.words.trim() ? second.data.words.trim() : undefined;
+			if (second.escaped) return keep(number, { choice, words });
+		}
+		if (!choice && !words) {
+			ctx.ui.notify(`No answer given. ${label(shown.q)} stays ${shown.q.status}.`, "info");
+			return;
+		}
+		if (!again && find(load(file), number)!.status === "withdrawn") {
+			const title = `${label(shown.q)} was withdrawn`;
+			const { value: send } = await closeOnEsc(ctx, signal =>
+				ctx.ui.confirm(title, "Main withdrew this question while you read it. Send your answer anyway?", { signal }),
+			);
+			if (!send) return keep(number, { choice, words });
+		}
+		const sent = mutate(file, store => {
+			const q = find(store, number)!;
+			if (!again && q.status === "answered") return undefined;
+			const at = new Date().toISOString();
+			const sessionId = ctx.sessionManager.getSessionId();
+			const a: Answer = { seq: q.answers.length + 1, at, revision: shown.q.revision, choice, words, sessionId, delivered: false };
+			const message = answerText(q, a, q.status === "withdrawn");
+			q.answers.push(a);
+			q.status = "answered";
+			q.closedAt = at;
+			return { message, seq: a.seq, q, a };
+		});
+		if (!sent) {
+			ctx.ui.notify(`${label(shown.q)} was answered in another session while you read it. Nothing was sent.`, "warning");
+			return;
+		}
+		pi.sendMessage(
+			{ customType: ANSWER_TYPE, content: sent.message, display: true, details: { number, seq: sent.seq }, attribution: "user" },
+			{ deliverAs: "aside" },
+		);
+		publish(ctx);
+		if (docsDir) recordAnswer(docsDir, sent.q, sent.a);
+		ctx.ui.notify(`Sent your answer to ${label(shown.q)} to main.`, "info");
+	};
+
+	const view = async (ctx: ExtensionContext, number: number) => {
+		const q = find(load(file), number)!;
+		const { value: reply } = await closeOnEsc(ctx, signal => ctx.ui.declinableFormDialog!(viewForm(q), { signal }));
+		if (reply && typeof reply !== "string" && reply.data.again === "yes") await answer(ctx, number, true);
+	};
+
+	const browseClosed = async (ctx: ExtensionContext) => {
+		const closed = mine(ctx, load(file)).filter(q => q.status !== "open").reverse();
+		const rows = new Map(closed.map(q => [`${label(q)} ${q.status}${q.closedAt ? ` ${stamp(q.closedAt)}` : ""}: ${q.question}`, q.number]));
+		const title = "Answered and withdrawn questions. Back or Esc returns to the open questions.";
+		const { value: pick } = await closeOnEsc(ctx, signal => ctx.ui.select(title, [...rows.keys(), BACK], { signal }));
+		if (pick !== undefined && pick !== BACK) await view(ctx, rows.get(pick)!);
+	};
+
+	const openQuestions = async (args: string, ctx: ExtensionContext) => {
+		if (!ctx.ui.declinableFormDialog) {
+			ctx.ui.notify("/questions needs the interactive UI.", "warning");
+			return;
+		}
+		reconcile(ctx);
+		const wanted = Number(args.trim().replace(/^q/i, ""));
+		if (args.trim()) {
+			const q = find(load(file), wanted);
+			if (!q) ctx.ui.notify(`Q${args.trim()} does not exist.`, "warning");
+			else if (!scope(ctx).has(q.sessionId)) ctx.ui.notify(`${label(q)} belongs to session ${q.sessionId} in ${q.cwd}. Answer it there.`, "warning");
+			else if (q.status === "open") await answer(ctx, wanted, false);
+			else await view(ctx, wanted);
+			return;
+		}
+		for (;;) {
+			reconcile(ctx);
+			const questions = mine(ctx, load(file));
+			const rows = new Map<string, () => Promise<void>>();
+			const open = questions.filter(q => q.status === "open");
+			for (const q of open) {
+				const mark = q.readRevision === 0 ? "new" : isChanged(q) ? "changed" : "";
+				const from = q.cwd !== ctx.cwd ? `from ${path.basename(q.cwd)}` : "";
+				const tags = [mark, from].filter(Boolean).join(", ");
+				rows.set(`${label(q)}${tags ? ` [${tags}]` : ""}: ${q.question}`, () => answer(ctx, q.number, false));
+			}
+			const closed = questions.length - open.length;
+			if (closed) rows.set(`Answered and withdrawn (${closed})`, () => browseClosed(ctx));
+			if (!rows.size) {
+				ctx.ui.notify("No questions in this session yet.", "info");
+				return;
+			}
+			const title = `Questions: ${open.length} open. Pick one to read and answer. Close or Esc leaves; neither stops the main agent.`;
+			const { value: pick } = await closeOnEsc(ctx, signal => ctx.ui.select(title, [...rows.keys(), CLOSE], { signal }));
+			if (pick === undefined || pick === CLOSE) return;
+			await rows.get(pick)!();
+		}
+	};
+	pi.registerCommand("questions", {
+		description: "Read and answer this session's numbered questions from the main agent (/questions 40 opens Q40; Alt+Q opens the list)",
+		handler: openQuestions,
+	});
+	pi.registerShortcut("alt+q", { description: "Open /questions", handler: ctx => openQuestions("", ctx) });
+
+	const start = async (_event: unknown, ctx: ExtensionContext) => {
+		if (ctx.agent.kind !== "main") {
+			await pi.setActiveTools(pi.getActiveTools().filter(name => name !== TOOL));
+			return;
+		}
+		reconcile(ctx);
+		publish(ctx);
+	};
+	pi.on("session_start", start);
+	pi.on("session_switch", start);
+	pi.on("session_branch", start);
+	pi.on("agent_end", (_event, ctx) => {
+		if (ctx.agent.kind !== "main") return;
+		reconcile(ctx);
+		publish(ctx);
+	});
+}

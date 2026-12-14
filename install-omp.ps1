@@ -7,8 +7,9 @@
     Idempotent — safe to re-run after `git pull`. Install, the default:
 
       1. Installs omp with the official script when `omp` is missing.
-      2. Copies config.yml, AGENTS.md, themes, and extensions from <repo>\omp
-         into the omp agent directory.
+      2. Copies config.yml, AGENTS.md, themes, extensions, and the extension
+         checks from <repo>\omp into the omp agent directory. The checks go to
+         extension-checks\, where omp does not load them.
       3. Writes each Claude Code agent in <repo>\claude\agents as an omp task
          agent in <AgentDir>\agents. omp skips ~/.claude/agents, whose
          frontmatter differs: `model: inherit` and `color` are dropped, `effort`
@@ -27,8 +28,8 @@
     copied first to <AgentDir>\backups\powershell-setup-<timestamp>\, outside
     extensions\, where omp would load a copied .ts file as an extension.
 
-    Export mirrors the machine: a theme or extension that is gone from the
-    machine is deleted from the repo, and git keeps its history.
+    Export mirrors the machine: a theme, extension, or check that is gone from
+    the machine is deleted from the repo, and git keeps its history.
 
 .PARAMETER Export
     Copy from this machine into the repo.
@@ -139,8 +140,8 @@ if (-not $Export -and -not $SkipExternal) {
     Write-Host ''
 }
 
-# ── 2. config, AGENTS.md, themes, extensions ────────────────────────────────
-Write-Step 'Config, AGENTS.md, themes, extensions...'
+# ── 2. config, AGENTS.md, themes, extensions, checks ───────────────────────
+Write-Step 'Config, AGENTS.md, themes, extensions, extension checks...'
 
 foreach ($name in 'config.yml', 'AGENTS.md') {
     $m = Join-Path $AgentDir $name
@@ -150,7 +151,7 @@ foreach ($name in 'config.yml', 'AGENTS.md') {
     if ($state -eq 'same') { Write-Ok $name } else { Write-Add "$name ($state)" }
 }
 
-foreach ($name in 'themes', 'extensions') {
+foreach ($name in 'themes', 'extensions', 'extension-checks') {
     $m = Join-Path $AgentDir $name
     $s = Join-Path $store $name
     if ($Export) { Sync-Tree $m $s $name } else { Sync-Tree $s $m $name }

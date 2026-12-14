@@ -257,22 +257,20 @@ Not included: credentials, `~/.claude.json` (session state), the skills synced
 from claude.ai (they follow the account), and project and reference memories
 (ticket state).
 
-The semantic search section of `CLAUDE.md` uses a CocoIndex project at
-`<work folder>/code-index`, which lives outside this repo. Machines without one
-skip that section.
-
 ## Oh My Pi
 
 `omp/` holds the [Oh My Pi](https://omp.sh) (`omp`) setup: `config.yml` (model
-roles, settings, status line), the `claude-code` theme, and three extensions:
+roles, settings, status line), the `claude-code` theme, and four extensions:
 `statusline.ts` draws a colored line under the status bar with the shortened
 path, the context used and where auto-compaction fires, and the remaining
 Claude/Codex quota. omp keeps extension colors only on that line, so
 `config.yml` sets `statusLine.showHookStatus: true` and leaves `status` out of
 the segments. `git-push-guard.ts` asks before a risky `git push`, and
 `approval-bell.ts` rings the terminal bell when a tool call waits for approval;
-both ring the same bell omp uses when a turn ends. `install-omp.ps1` copies it in
-either direction.
+both ring the same bell omp uses when a turn ends. `questions.ts` adds the
+`question` tool: the main agent opens numbered decision questions (`Q<n>`), and
+the user reads and answers them with `/questions` or Alt+Q (see `AGENTS.md`).
+`install-omp.ps1` copies it in either direction.
 
 ```powershell
 .\install-claude.ps1        # first: omp reads the Claude Code setup
@@ -283,14 +281,16 @@ either direction.
 | | |
 |---|---|
 | `config.yml` | `~/.omp/agent/config.yml` |
+| `AGENTS.md` | `~/.omp/agent/AGENTS.md` |
 | `themes/`, `extensions/` | `~/.omp/agent/themes`, `~/.omp/agent/extensions` |
+| `extension-checks/` | `~/.omp/agent/extension-checks`, which omp does not load |
 | `claude/agents/*.md` | `~/.omp/agent/agents`, rewritten as omp task agents |
 
 omp uses the Claude Code setup in `~/.claude` too. `config.yml` sets
 `enabledProviders: [claude]` and `skills.enableClaudeUser: true`, so omp loads:
 
-- `~/.claude/CLAUDE.md` as the global rules, while `~/.omp/agent/AGENTS.md` does
-  not exist (that file would replace it);
+- `~/.claude/CLAUDE.md` as the global rules. `~/.omp/agent/AGENTS.md` replaces
+  that file, so its first line imports it with `@~/.claude/CLAUDE.md`;
 - the skills in `~/.claude/skills`;
 - the Claude Code plugins: their skills, agents, and commands (as
   `/<plugin>:<command>`);
@@ -304,6 +304,13 @@ Two pieces need an omp form:
   writes each agent in `claude/agents` to `~/.omp/agent/agents`: `model:
   inherit` and `color` are dropped, `effort` becomes `thinking-level`, and tool
   names are lowercased.
+- **Decision questions.** `questions.ts` keeps the questions in
+  `~/.omp/agent/questions.json`, one numbered sequence across sessions. When the
+  `OMP_DOCS_DIR` environment variable names a folder of ticket documents, each
+  answer to a question with a ticket is also appended under the `## User's words`
+  heading of `<OMP_DOCS_DIR>/<ticket>_<slug>/task.md`. Without it, the extension
+  writes no other file. Run a check with
+  `node --experimental-strip-types --no-warnings ~/.omp/agent/extension-checks/questions.check.ts`.
 - **The git push guard.** omp cannot run Claude Code's command hooks.
   `git-push-guard.ts` sends each bash command that mentions `push` to
   `~/.claude/hooks/guard_git_push.py` and shows a confirm dialog when the
