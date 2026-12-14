@@ -2,3 +2,4 @@
 - [Session answers stay out of skills](session-answers-stay-out-of-skills.md) — a decision answer applies to the task; never write it into a skill unasked
 - [Merged PR leaves memory](merged-pr-leaves-memory.md) — once a PR merges, drop its threads, drafted replies, body drafts, tips, CI state; keep decisions and follow-ups
 - [Team files untouched](team-files-untouched.md) — never edit a repo-committed CLAUDE.md or other team agent file; personal rules go in ~/.claude
+- [PR body for a tooling change](pr-body-tooling-no-settings-rationale.md) — what the tool is, how to run it, then the specs; no config values or their reasons

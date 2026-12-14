@@ -62,21 +62,25 @@ description.
 
 - Shoot the base build and the branch build in a headless browser against the same data, so the
   pair differs only by the change. Build the base at the PR's merge base.
-- Host the images on a `pr-assets/<KEY>` branch, built as an orphan commit with git plumbing so
-  no worktree changes:
-
-  ```bash
-  set -e; entries=""
-  add() { entries="${entries}100644 blob $(git hash-object -w "$1")	$2
-  "; }                                        # braces: "$entries100644" reads as one variable
-  add <out>/before/01-x.png S01-x-before.png
-  tree=$(printf "%s" "$entries" | git mktree)
-  c=$(git commit-tree "$tree" -m "Added <KEY> PR screenshots")
-  [ -n "$c" ] && git push origin "$c:refs/heads/pr-assets/<KEY>"
-  ```
-
-  Guard the push on a non-empty commit. `git push origin :<ref>` with an empty source deletes the
-  remote ref.
-- Link each image by commit: `https://github.com/<owner>/<repo>/blob/<commit>/<file>.png?raw=true`.
+- Link each screenshot in the body by its local path. `pr-publish.mjs` uploads it.
 - Never delete a `pr-assets/` branch. The descriptions link to its commits by SHA, and the links
   need those commits to stay reachable.
+
+**Preview before approval.** Before any question that asks the user to approve a PR, run the
+preview and show the user the page it opens:
+
+```bash
+node ~/.claude/skills/pr-descriptions/scripts/pr-preview.mjs --body <md> --worktree <path> --base <branch> [--title-file <txt>]
+```
+
+The page shows the title, the `git diff --stat` line, the changed lines split into test and
+product files, and the body as GitHub renders it, with every image inlined. A warning line
+appears when test lines exceed product lines or an image cannot be inlined. The title comes from
+`--title-file`, or from `pr-title.txt` beside the body.
+
+**Publish after approval.** Run `pr-publish.mjs` with the same arguments plus `--ticket <KEY>`,
+after the user approves the preview. Add `--pr <n>` to edit an open PR, or `--draft` to open a
+draft. The script commits the body's local images to `pr-assets/<KEY>`, links them by commit,
+pushes the branch with an explicit destination, and runs `gh pr create` or `gh pr edit`. It ends
+with the remote SHAs and the PR URL. `--dry-run` prints the commands and runs none; a subagent
+that cannot push sends that output to the session that can.
