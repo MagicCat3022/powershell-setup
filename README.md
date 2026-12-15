@@ -267,8 +267,9 @@ from claude.ai (they follow the account), and project and reference memories
 (settings, status line), the `claude-code` theme, and these extensions:
 `statusline.ts` draws a colored line under the status bar with the shortened
 path, a bar of the context used against the auto-compaction point, the prompt
-cache hit rate, the remaining quota of the active model's provider, and the
-tightest quota window of each other provider in `modelRoles`. The quota comes
+cache hit rate, and the remaining quota of the active model's provider. A
+second, dimmer line shows the quota windows of each other provider in
+`modelRoles`. The quota comes
 from omp's usage cache, which all omp sessions share; the line polls it every
 15 seconds and redraws on a model switch. omp keeps extension colors only on that line, so
 `config.yml` sets `statusLine.showHookStatus: true` and leaves `status` out of

@@ -35,22 +35,29 @@ Object.assign(globalThis, { Bun: { YAML: { parse: () => ({ modelRoles: roles }) 
 const plain = (_color: string, text: string) => text;
 const stripped = (s: string) => s.replace(/[\uf000-\uf8ff]/g, "").replace(/\s+/g, " ").trim();
 
-const others = formatOtherQuotas(
+const others = stripped(formatOtherQuotas(
 	[report("openai-codex", 0.27, 0.58), report("opencode-go", 0, 0)],
 	["openai-codex", "local", "opencode-go"],
 	plain,
-);
-check("other providers show their tightest window, in order, skipping providers without a report", others === "codex 7d 42% · go 5h 100%", others);
+));
+check("other providers show every window, in order, skipping providers without a report", others === "codex 5h 73% · 7d 42% │ go 5h 100% · 7d 100%", others);
 
 // One session with a fake omp around it.
 let model = { provider: "anthropic", id: "claude-opus-5-5" };
 let cached: unknown[] = [report("anthropic", 0.12, 0.02), report("openai-codex", 0.27, 0.58), report("opencode-go", 0, 0)];
 let status = "";
+let second = "";
 const handlers: Record<string, (event: unknown, ctx: unknown) => void> = {};
 const timers: { fn: () => void; ms: number }[] = [];
 const ctx = {
 	cwd: process.cwd(),
-	ui: { theme: { fg: plain }, setStatus: (_key: string, text: string) => (status = stripped(text)) },
+	ui: {
+		theme: { fg: plain },
+		setStatus: (key: string, text: string | undefined) => {
+			if (key === "statusline") status = stripped(text ?? "");
+			else if (key === "statusline-others") second = stripped(text ?? "");
+		},
+	},
 	models: { current: () => model },
 	modelRegistry: { authStorage: { usage: { reports: async () => cached } }, getProviderBaseUrl: () => undefined },
 	getContextUsage: () => undefined,
@@ -71,17 +78,25 @@ const fastest = () => Math.min(...timers.map(t => t.ms));
 
 handlers.session_start({}, ctx);
 await settle();
-check("start: claude quota first, then codex and go", status.includes("5h 88%") && status.endsWith("codex 7d 42% · go 5h 100%"), status);
+check(
+	"start: claude quota on the first line, codex and go on the second",
+	status.endsWith("5h 88% · 7d 98%") && second === "codex 5h 73% · 7d 42% │ go 5h 100% · 7d 100%",
+	`${status} / ${second}`,
+);
 
 model = { provider: "openai-codex", id: "gpt-6.1-terra" };
 await tick(fastest());
-check("a model switch shows the new provider's quota on the next redraw, without a turn", status.includes("5h 73%") && status.includes("7d 42%") && status.endsWith("claude 5h 88% · go 5h 100%"), status);
+check(
+	"a model switch shows the new provider's quota on the next redraw, without a turn",
+	status.endsWith("5h 73% · 7d 42%") && second === "claude 5h 88% · 7d 98% │ go 5h 100% · 7d 100%",
+	`${status} / ${second}`,
+);
 
 cached = [report("anthropic", 0.12, 0.02), report("openai-codex", 0.5, 0.6), report("opencode-go", 0, 0)];
 const poll = timers.find(t => t.ms <= 30_000 && t.ms !== fastest());
 check("the usage cache is polled at least every 30 s", poll !== undefined, JSON.stringify(timers.map(t => t.ms)));
 await tick(poll?.ms ?? -1);
-check("a report another session wrote shows after the poll", status.includes("5h 50%") && status.includes("7d 40%"), status);
+check("a report another session wrote shows after the poll", status.endsWith("5h 50% · 7d 40%"), status);
 
 console.log(failed ? `${failed} check(s) failed` : "all checks pass");
 process.exit(failed ? 1 : 0);

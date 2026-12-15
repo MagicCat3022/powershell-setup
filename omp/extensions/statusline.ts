@@ -9,8 +9,8 @@
  *   (`cache 92%`), green from 80%, yellow from 50%, red below.
  * - quota: REMAINING subscription quota for the active model's provider
  *   (`5h 88% (2h 24m) · 7d 95% (6d 8h)`), colored by what is left.
- * - other quotas: the tightest window of each other provider named in `modelRoles`, such as
- *   the subagent providers (`codex 7d 42% · go 5h 100%`).
+ * - other quotas, on a second line: every window of each other provider named in `modelRoles`,
+ *   such as the subagent providers (`codex 5h 73% · 7d 42%  │  go 5h 100% · 7d 100%`).
  *
  * Quota comes from omp's usage cache in agent.db, which every omp process shares: a process
  * that probes a provider or reads its rate-limit response headers writes the report there, and
@@ -180,21 +180,20 @@ export function formatQuota(
 
 const SHORT_PROVIDER: Record<string, string> = { anthropic: "claude", "openai-codex": "codex", "opencode-go": "go" };
 
-/** The window with the least left for each provider, in order: `codex 7d 42% · go 5h 100%`. */
+/** Every window of each provider, in order: `codex 5h 73% · 7d 42%  │  go 5h 100% · 7d 100%`. */
 export function formatOtherQuotas(reports: unknown, providers: readonly string[], paint: Paint): string {
 	const parts: string[] = [];
 	for (const provider of providers) {
 		const limits = windowLimits(reports, provider, undefined);
-		let tightest: { label: string; left: number } | undefined;
+		const windows: string[] = [];
 		for (const w of WINDOWS) {
 			const left = percentLeft(limits.get(w.label));
-			if (left !== undefined && (!tightest || left < tightest.left)) tightest = { label: w.label, left };
+			if (left !== undefined) windows.push(`${paint("dim", w.label)} ${paint(leftColor(left), `${left}%`)}`);
 		}
-		if (!tightest) continue;
-		const name = SHORT_PROVIDER[provider] ?? provider;
-		parts.push(`${paint("muted", name)} ${paint("text", tightest.label)} ${paint(leftColor(tightest.left), `${tightest.left}%`)}`);
+		if (windows.length === 0) continue;
+		parts.push(`${paint("muted", SHORT_PROVIDER[provider] ?? provider)} ${windows.join(paint("dim", " · "))}`);
 	}
-	return parts.join(paint("dim", " · "));
+	return parts.join(paint("dim", "  │  "));
 }
 
 // ── context and auto-compaction ─────────────────────────────────────────────
@@ -361,8 +360,10 @@ export default function (pi: ExtensionAPI) {
 			config.roleProviders.filter(provider => provider !== model?.provider),
 			paint,
 		);
-		const parts = [paint("statusLinePath", `${FOLDER_ICON} ${shortPath(ctx.cwd)}`), context, quota, others].filter(Boolean);
+		const parts = [paint("statusLinePath", `${FOLDER_ICON} ${shortPath(ctx.cwd)}`), context, quota].filter(Boolean);
 		ctx.ui.setStatus("statusline", parts.join(paint("dim", "  │  ")));
+		// omp draws each status key on its own line, sorted by key, so this line sits under the first.
+		ctx.ui.setStatus("statusline-others", others || undefined);
 		// The held reports cover every provider, so a model switch redraws at once; the poll fetches
 		// the newest report for the new provider.
 		if (selector !== shownModel) {
