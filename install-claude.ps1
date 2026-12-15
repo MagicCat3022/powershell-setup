@@ -31,6 +31,11 @@
     Export mirrors the machine: a managed file that is gone from the machine is
     deleted from the repo, and git keeps its history.
 
+    Model settings differ between setups, so the repo carries none: export
+    leaves the top-level model, effortLevel, modelSettings, autoCompactWindow,
+    and advisorModel keys out of settings.json, and install keeps the ones
+    already in the machine's settings.json.
+
     Home paths are stored as {{HOME}} (C:/Users/<name>) and {{HOME_JSON}}
     (C:\\Users\\<name>, as JSON escapes it), and the work folder as {{WORK}}
     (~/Work, or the -WorkDir path written from ~), so the stored files are the
@@ -202,6 +207,28 @@ function Copy-Managed([string]$src, [string]$dst) {
     return Write-Managed $dst $bytes
 }
 
+# Model settings differ between setups. The repo holds none: export drops them
+# from settings.json and install keeps the machine's.
+$modelSettingKeys = 'model', 'effortLevel', 'modelSettings', 'autoCompactWindow', 'advisorModel'
+
+function Sync-Settings([string]$src, [string]$dst) {
+    $settings = Get-Content -LiteralPath $src -Raw | ConvertFrom-Json
+    $eolSource = if (Test-Path -LiteralPath $dst) { $dst } else { $src }
+    $eol = if ((Get-Content -LiteralPath $eolSource -Raw) -match "`r`n") { "`r`n" } else { "`n" }
+    if ($Export) {
+        foreach ($k in $modelSettingKeys) { $settings.PSObject.Properties.Remove($k) }
+    } elseif (Test-Path -LiteralPath $dst) {
+        $machine = Get-Content -LiteralPath $dst -Raw | ConvertFrom-Json
+        foreach ($k in $modelSettingKeys) {
+            if ($machine.PSObject.Properties[$k]) {
+                $settings | Add-Member -NotePropertyName $k -NotePropertyValue $machine.$k -Force
+            }
+        }
+    }
+    $json = (($settings | ConvertTo-Json -Depth 20) -replace "`r?`n", $eol) + $eol
+    return Write-Managed $dst (Convert-Content $utf8.GetBytes($json))
+}
+
 function Get-ManagedFiles([string]$dir) {
     if (-not (Test-Path -LiteralPath $dir)) { return @() }
     Get-ChildItem -LiteralPath $dir -Recurse -File -Force |
@@ -274,7 +301,7 @@ foreach ($name in $coreFiles) {
     $s = Join-Path $store $name
     $src, $dst = if ($Export) { $m, $s } else { $s, $m }
     if (-not (Test-Path -LiteralPath $src)) { Write-Warn2 "$src missing — skipped."; continue }
-    $state = Copy-Managed $src $dst
+    $state = if ($name -eq 'settings.json') { Sync-Settings $src $dst } else { Copy-Managed $src $dst }
     if ($state -eq 'same') { Write-Ok $name } else { Write-Add "$name ($state)" }
 }
 

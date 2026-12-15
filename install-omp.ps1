@@ -31,6 +31,12 @@
     Export mirrors the machine: a theme, extension, or check that is gone from
     the machine is deleted from the repo, and git keeps its history.
 
+    Model settings differ between setups, so the repo carries none: export
+    leaves modelRoles, cycleOrder, defaultThinkingLevel,
+    compaction.modelThresholds, task.agentModelOverrides, task.maxEffort, and
+    retry.fallbackChains out of config.yml, and install keeps the ones already
+    in the machine's config.yml.
+
 .PARAMETER Export
     Copy from this machine into the repo.
 
@@ -115,6 +121,72 @@ function Sync-Tree([string]$src, [string]$dst, [string]$label) {
     if ($changes) { Write-Add "$label ($($changes -join ', '))" } else { Write-Ok $label }
 }
 
+# Model settings differ between setups. The repo holds none: export drops them
+# from config.yml and install keeps the machine's. Each is a key path; a block
+# runs from its key line to the last following line that is blank or indented
+# deeper (or is a list item at the key's own indent).
+$modelPaths = 'modelRoles', 'cycleOrder', 'defaultThinkingLevel', 'retry.fallbackChains',
+    'compaction.modelThresholds', 'task.agentModelOverrides', 'task.maxEffort'
+
+function Find-YamlBlock([System.Collections.Generic.List[string]]$lines, [string]$path) {
+    $lo = 0; $hi = $lines.Count; $indent = 0
+    foreach ($seg in $path.Split('.')) {
+        $start = -1
+        for ($i = $lo; $i -lt $hi; $i++) {
+            if ($lines[$i] -match "^ {$indent}$([regex]::Escape($seg)):(\s|$)") { $start = $i; break }
+        }
+        if ($start -lt 0) { return $null }
+        $end = $start + 1
+        $last = $start
+        while ($end -lt $hi) {
+            $l = $lines[$end]
+            if ($l.Trim() -eq '') { $end++; continue }
+            if ($l -notmatch "^ {$($indent + 1),}\S" -and $l -notmatch "^ {$indent}- ") { break }
+            $last = $end; $end++
+        }
+        $block = @{ Start = $start; End = $last + 1 }
+        $lo = $start + 1; $hi = $last + 1
+        $child = for ($i = $lo; $i -lt $hi; $i++) { if ($lines[$i].Trim() -ne '') { $lines[$i].Length - $lines[$i].TrimStart().Length; break } }
+        $indent = if ($null -ne $child) { $child } else { $indent + 2 }
+    }
+    return $block
+}
+
+function Sync-Config([string]$src, [string]$dst) {
+    $eolSource = if (Test-Path -LiteralPath $dst) { $dst } else { $src }
+    $eol = if ([IO.File]::ReadAllText($eolSource).Contains("`r`n")) { "`r`n" } else { "`n" }
+    $text = [IO.File]::ReadAllText($src)
+    $lines = [System.Collections.Generic.List[string]]::new([string[]]($text -split "`r?`n"))
+    if ($lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+    if ($Export) {
+        foreach ($p in $modelPaths) {
+            $b = Find-YamlBlock $lines $p
+            if (-not $b) { continue }
+            $lines.RemoveRange($b.Start, $b.End - $b.Start)
+            if ($p.Contains('.')) {
+                $parent = Find-YamlBlock $lines $p.Substring(0, $p.LastIndexOf('.'))
+                if ($parent.End - $parent.Start -eq 1) { $lines.RemoveAt($parent.Start) }
+            }
+        }
+    } elseif (Test-Path -LiteralPath $dst) {
+        $machine = [System.Collections.Generic.List[string]]::new([string[]]([IO.File]::ReadAllText($dst) -split "`r?`n"))
+        foreach ($p in $modelPaths) {
+            $m = Find-YamlBlock $machine $p
+            if (-not $m) { continue }
+            $block = $machine.GetRange($m.Start, $m.End - $m.Start)
+            $at = $lines.Count
+            if ($p.Contains('.')) {
+                $parentPath = $p.Substring(0, $p.LastIndexOf('.'))
+                $parent = Find-YamlBlock $lines $parentPath
+                if ($parent) { $at = $parent.End } else { $lines.Add("${parentPath}:"); $at = $lines.Count }
+            }
+            $lines.InsertRange($at, $block)
+        }
+    }
+    $out = ($lines -join $eol) + $eol
+    return Write-Managed $dst ([Text.UTF8Encoding]::new($false).GetBytes($out))
+}
+
 function Resolve-Omp {
     $cmd = Get-Command omp -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
@@ -147,7 +219,7 @@ foreach ($name in 'config.yml', 'AGENTS.md') {
     $m = Join-Path $AgentDir $name
     $s = Join-Path $store $name
     $src, $dst = if ($Export) { $m, $s } else { $s, $m }
-    $state = Copy-Managed $src $dst
+    $state = if ($name -eq 'config.yml') { Sync-Config $src $dst } else { Copy-Managed $src $dst }
     if ($state -eq 'same') { Write-Ok $name } else { Write-Add "$name ($state)" }
 }
 

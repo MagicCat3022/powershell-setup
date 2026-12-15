@@ -7,7 +7,6 @@
   "permissions": {
     "defaultMode": "auto"
   },
-  "model": "opus",
   "hooks": {
     "PreToolUse": [
       {
@@ -43,15 +42,6 @@
       }
     }
   },
-  "effortLevel": "high",
-  "modelSettings": {
-    "claude-opus-5-5": {
-      "effortLevel": "xhigh",
-      "autoCompactWindow": 450000
-    }
-  },
-  "autoCompactWindow": 300000,
-  "advisorModel": "fable",
   "dialogExpiry": "never",
   "autoUpdatesChannel": "latest",
   "tui": "fullscreen",

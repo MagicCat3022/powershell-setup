@@ -1,12 +1,4 @@
 shellPath: C:\Program Files\Git\bin\bash.exe
-modelRoles:
-  default: anthropic/claude-opus-5-5
-  smol: openai-codex/gpt-6.1-terra:auto
-  tiny: local/lfm2.5-230m
-  memory: openai-codex/gpt-6-luna:auto
-  judge: openai-codex/gpt-6-luna
-  advisor: openai-codex/gpt-6.1-sol:xhigh
-  Codex: openai-codex/gpt-6.1-sol
 symbolPreset: nerd
 composer:
   shape: claude
@@ -54,12 +46,6 @@ treeFilterMode: default
 compaction:
   handoffSaveToDisk: true
   idleEnabled: true
-  modelThresholds:
-    anthropic/claude-opus-5-5: f500000
-    anthropic/claude-opus-5*: f300000
-    anthropic/claude-sonnet-5*: f300000
-    anthropic/claude-fable-*: f300000
-    anthropic/claude-mythos-*: f300000
   idleTimeoutSeconds: 3600
   methodOrder:
     - remote
@@ -104,12 +90,9 @@ task:
   disabledAgents:
     - codex-rescue
   perCallModel: "on"
-  agentModelOverrides:
-    code-explorer: "@smol"
   showResolvedModelBadge: true
   eager: preferred
   maxRecursionDepth: 3
-  maxEffort: xhigh
   agentSoftRequestBudget:
     task: 400
 providers:
@@ -125,14 +108,6 @@ claudeResets:
 codexResets:
   autoRedeem5h: "no"
   autoRedeemWeekly: "no"
-retry:
-  fallbackChains:
-    advisor:
-      - anthropic/claude-opus-5-5:high
-cycleOrder:
-  - smol
-  - default
-  - Codex
 secrets:
   enabled: true
 bash:
@@ -157,7 +132,6 @@ disabledExtensions:
   - slash-command:codex:transfer
 update:
   auto: true
-defaultThinkingLevel: high
 display:
   cacheMissMarker: true
   usage:

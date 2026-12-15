@@ -228,6 +228,10 @@ feedback memories. Nothing in it names a company, a repo, or a host.
   (`C:\\Users\\<name>`), and the work folder as `{{WORK}}`.
 - The work folder is `~/Work` when it exists, else `~/Documents/Github`. Pass
   `-WorkDir` to choose another.
+- The repo carries no model settings. Export leaves the `model`, `effortLevel`,
+  `modelSettings`, `autoCompactWindow`, and `advisorModel` keys out of
+  `settings.json`, and install keeps the ones already in the machine's file. A
+  new machine picks its model with `/model`.
 - `-SkipSettings` leaves `settings.json` alone on the machine and in the repo,
   for a machine that keeps its own settings. Install then installs the plugins
   that machine's `settings.json` enables.
@@ -259,17 +263,20 @@ from claude.ai (they follow the account), and project and reference memories
 
 ## Oh My Pi
 
-`omp/` holds the [Oh My Pi](https://omp.sh) (`omp`) setup: `config.yml` (model
-roles, settings, status line), the `claude-code` theme, and four extensions:
+`omp/` holds the [Oh My Pi](https://omp.sh) (`omp`) setup: `config.yml`
+(settings, status line), the `claude-code` theme, and these extensions:
 `statusline.ts` draws a colored line under the status bar with the shortened
-path, the context used and where auto-compaction fires, and the remaining
-Claude/Codex quota. omp keeps extension colors only on that line, so
+path, a bar of the context used against the auto-compaction point, the prompt
+cache hit rate, and the remaining Claude/Codex quota. omp keeps extension colors only on that line, so
 `config.yml` sets `statusLine.showHookStatus: true` and leaves `status` out of
 the segments. `git-push-guard.ts` asks before a risky `git push`, and
 `approval-bell.ts` rings the terminal bell when a tool call waits for approval;
 both ring the same bell omp uses when a turn ends. `questions.ts` adds the
 `question` tool: the main agent opens numbered decision questions (`Q<n>`), and
 the user reads and answers them with `/questions` or Alt+Q (see `AGENTS.md`).
+It shows the count of open questions in the status bar and rings the bell when
+one opens. `test-pipefail.ts` runs a bash command with `set -o pipefail` when
+a test command pipes into `tail`, so a failing test fails the call.
 `install-omp.ps1` copies it in either direction.
 
 ```powershell
@@ -320,20 +327,25 @@ Two pieces need an omp form:
 Install also:
 
 - installs omp with `irm https://omp.sh/install.ps1 | iex` when `omp` is missing;
-- downloads the local model that `modelRoles.tiny` names (`local/<key>`);
+- downloads the local model that `modelRoles.tiny` names (`local/<key>`) when
+  the machine's `config.yml` sets one;
 - sets `"bellStyle": ["audible", "taskbar"]` in the Windows Terminal profile
   defaults, so a background tab chimes and flashes when omp finishes or asks.
   Run `install.ps1` first: its font step only patches empty profile defaults.
 
 - Install never deletes. It copies each file it changes to
   `~/.omp/agent/backups/powershell-setup-<timestamp>/` first.
+- The repo carries no model settings. Export leaves `modelRoles`, `cycleOrder`,
+  `defaultThinkingLevel`, `compaction.modelThresholds`,
+  `task.agentModelOverrides`, `task.maxEffort`, and `retry.fallbackChains` out
+  of `config.yml`, and install keeps the ones already in the machine's file.
 - Export mirrors the machine. A theme or extension deleted locally is deleted
   from `omp/`. Export leaves agents alone, since `claude/agents` holds them.
 - To test an install without touching the live setup, run
   `.\install-omp.ps1 -AgentDir <empty folder> -SkipExternal`.
 
-After install, sign in with `/login` for each provider `modelRoles` uses
-(Anthropic and OpenAI Codex).
+After install on a new machine, sign in with `/login` for each provider you
+use and set `modelRoles` with `/model`.
 
 Not included: credentials (`agent.db`), sessions, and Mnemopi memories.
 
