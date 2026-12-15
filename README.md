@@ -267,7 +267,10 @@ from claude.ai (they follow the account), and project and reference memories
 (settings, status line), the `claude-code` theme, and these extensions:
 `statusline.ts` draws a colored line under the status bar with the shortened
 path, a bar of the context used against the auto-compaction point, the prompt
-cache hit rate, and the remaining Claude/Codex quota. omp keeps extension colors only on that line, so
+cache hit rate, the remaining quota of the active model's provider, and the
+tightest quota window of each other provider in `modelRoles`. The quota comes
+from omp's usage cache, which all omp sessions share; the line polls it every
+15 seconds and redraws on a model switch. omp keeps extension colors only on that line, so
 `config.yml` sets `statusLine.showHookStatus: true` and leaves `status` out of
 the segments. `git-push-guard.ts` asks before a risky `git push`, and
 `approval-bell.ts` rings the terminal bell when a tool call waits for approval;
@@ -275,8 +278,10 @@ both ring the same bell omp uses when a turn ends. `questions.ts` adds the
 `question` tool: the main agent opens numbered decision questions (`Q<n>`), and
 the user reads and answers them with `/questions` or Alt+Q (see `AGENTS.md`).
 It shows the count of open questions in the status bar and rings the bell when
-one opens. `test-pipefail.ts` runs a bash command with `set -o pipefail` when
-a test command pipes into `tail`, so a failing test fails the call.
+one opens. `test-exit-status.ts` rewrites a bash command that pipes a test run
+into filters such as `tail`, `grep`, or `head`: the runner's output goes to a
+temp file, the filters read the file, and the call exits with the runner's
+status, so a failing test fails the call.
 `install-omp.ps1` copies it in either direction.
 
 ```powershell

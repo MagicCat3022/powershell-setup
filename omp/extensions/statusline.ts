@@ -9,6 +9,13 @@
  *   (`cache 92%`), green from 80%, yellow from 50%, red below.
  * - quota: REMAINING subscription quota for the active model's provider
  *   (`5h 88% (2h 24m) · 7d 95% (6d 8h)`), colored by what is left.
+ * - other quotas: the tightest window of each other provider named in `modelRoles`, such as
+ *   the subagent providers (`codex 7d 42% · go 5h 100%`).
+ *
+ * Quota comes from omp's usage cache in agent.db, which every omp process shares: a process
+ * that probes a provider or reads its rate-limit response headers writes the report there, and
+ * omp probes upstream only when the cached report expires. Reading it costs milliseconds, so the
+ * line polls it and shows what any session saw last, and redraws at once on a model switch.
  *
  * omp strips colors from statuses inside the bar's `status` segment and keeps them only on the
  * hook-status lines below the bar, so this needs `statusLine.showHookStatus: true` and no
@@ -20,7 +27,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 const MAX_DEPTH = 3;
-const QUOTA_REFRESH_MS = 5 * 60_000;
+const QUOTA_REFRESH_MS = 15_000;
 const CONTEXT_REFRESH_MS = 1_500;
 const FOLDER_ICON = "\uf07b";
 const CLOCK_ICON = "\uf017";
@@ -112,14 +119,10 @@ function formatReset(resetsAt: number, unit: "m" | "h", now: number): string {
 	return rest > 0 ? `${Math.floor(hours / 24)}d ${rest}h` : `${Math.floor(hours / 24)}d`;
 }
 
-export function formatQuota(
-	reports: unknown,
-	provider: string,
-	modelId: string | undefined,
-	paint: Paint,
-	now = Date.now(),
-): string {
-	if (!Array.isArray(reports)) return "";
+/** The limit shown for each window label of `provider`'s report; limits scoped to another model are skipped. */
+function windowLimits(reports: unknown, provider: string, modelId: string | undefined): Map<string, QuotaLimit> {
+	const limits = new Map<string, QuotaLimit>();
+	if (!Array.isArray(reports)) return limits;
 	const activeModel = modelId?.trim().toLowerCase();
 	// Per window: [priority, limit]. Exact-model limits outrank provider-wide ones; untiered outrank tiered.
 	const best = new Map<string, [number, QuotaLimit]>();
@@ -139,20 +142,59 @@ export function formatQuota(
 		const current = best.get(match.label);
 		if (!current || priority < current[0]) best.set(match.label, [priority, limit]);
 	}
+	for (const [label, [, limit]] of best) limits.set(label, limit);
+	return limits;
+}
+
+/** Percent left of a limit, or undefined when the report gives no amount. */
+function percentLeft(limit: QuotaLimit | undefined): number | undefined {
+	const amount = limit?.amount;
+	const used = amount?.usedFraction ?? (amount?.remainingFraction !== undefined ? 1 - amount.remainingFraction : undefined);
+	return used === undefined ? undefined : Math.max(0, Math.min(100, Math.round((1 - used) * 100)));
+}
+
+function leftColor(left: number): Color {
+	return left <= 20 ? "error" : left <= 50 ? "warning" : "success";
+}
+
+export function formatQuota(
+	reports: unknown,
+	provider: string,
+	modelId: string | undefined,
+	paint: Paint,
+	now = Date.now(),
+): string {
+	const limits = windowLimits(reports, provider, modelId);
 	const parts: string[] = [];
 	for (const w of WINDOWS) {
-		const limit = best.get(w.label)?.[1];
-		const amount = limit?.amount;
-		const used = amount?.usedFraction ?? (amount?.remainingFraction !== undefined ? 1 - amount.remainingFraction : undefined);
-		if (used === undefined) continue;
-		const left = Math.max(0, Math.min(100, Math.round((1 - used) * 100)));
-		const color: Color = left <= 20 ? "error" : left <= 50 ? "warning" : "success";
+		const limit = limits.get(w.label);
+		const left = percentLeft(limit);
+		if (left === undefined) continue;
 		const resetsAt = limit?.window?.resetsAt;
 		const reset = resetsAt !== undefined ? paint("muted", ` (${formatReset(resetsAt, w.resetUnit, now)})`) : "";
-		parts.push(`${paint("text", w.label)} ${paint(color, `${left}%`)}${reset}`);
+		parts.push(`${paint("text", w.label)} ${paint(leftColor(left), `${left}%`)}${reset}`);
 	}
 	if (parts.length === 0) return "";
 	return `${paint("muted", CLOCK_ICON)} ${parts.join(paint("dim", " · "))}`;
+}
+
+const SHORT_PROVIDER: Record<string, string> = { anthropic: "claude", "openai-codex": "codex", "opencode-go": "go" };
+
+/** The window with the least left for each provider, in order: `codex 7d 42% · go 5h 100%`. */
+export function formatOtherQuotas(reports: unknown, providers: readonly string[], paint: Paint): string {
+	const parts: string[] = [];
+	for (const provider of providers) {
+		const limits = windowLimits(reports, provider, undefined);
+		let tightest: { label: string; left: number } | undefined;
+		for (const w of WINDOWS) {
+			const left = percentLeft(limits.get(w.label));
+			if (left !== undefined && (!tightest || left < tightest.left)) tightest = { label: w.label, left };
+		}
+		if (!tightest) continue;
+		const name = SHORT_PROVIDER[provider] ?? provider;
+		parts.push(`${paint("muted", name)} ${paint("text", tightest.label)} ${paint(leftColor(tightest.left), `${tightest.left}%`)}`);
+	}
+	return parts.join(paint("dim", " · "));
 }
 
 // ── context and auto-compaction ─────────────────────────────────────────────
@@ -171,23 +213,30 @@ interface CompactionConfig {
 	modelThresholds?: Record<string, unknown>;
 }
 
-let configCache: { mtimeMs: number; compaction: CompactionConfig } | undefined;
+interface StatusConfig {
+	compaction: CompactionConfig;
+	/** Providers of the `modelRoles` models, in order, without repeats. */
+	roleProviders: string[];
+}
 
-function readCompactionConfig(): CompactionConfig {
+let configCache: { mtimeMs: number; config: StatusConfig } | undefined;
+
+function readConfig(): StatusConfig {
 	try {
 		const { mtimeMs } = fs.statSync(CONFIG_PATH);
 		if (configCache?.mtimeMs !== mtimeMs) {
-			// omp validates config.yml before this extension runs, so the compaction block has omp's shape.
-			const parsed: unknown = Bun.YAML.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
-			const compaction =
-				parsed && typeof parsed === "object" && "compaction" in parsed && parsed.compaction && typeof parsed.compaction === "object"
-					? (parsed.compaction as CompactionConfig)
-					: {};
-			configCache = { mtimeMs, compaction };
+			// omp validates config.yml before this extension runs, so its blocks have omp's shape.
+			const parsed = Bun.YAML.parse(fs.readFileSync(CONFIG_PATH, "utf8")) as {
+				compaction?: CompactionConfig;
+				modelRoles?: Record<string, string>;
+			} | null;
+			const roles = Object.values(parsed?.modelRoles ?? {});
+			const roleProviders = [...new Set(roles.map(model => model.split("/")[0]))];
+			configCache = { mtimeMs, config: { compaction: parsed?.compaction ?? {}, roleProviders } };
 		}
-		return configCache.compaction;
+		return configCache.config;
 	} catch {
-		return {};
+		return { compaction: {}, roleProviders: [] };
 	}
 }
 
@@ -248,12 +297,11 @@ function formatTokens(tokens: number): string {
 	return `${tokens}`;
 }
 
-function formatContext(ctx: ExtensionContext, paint: Paint): string {
+function formatContext(ctx: ExtensionContext, selector: string, compaction: CompactionConfig, paint: Paint): string {
 	const usage = ctx.getContextUsage();
 	if (!usage || !(usage.contextWindow > 0)) return "";
 	const { tokens, contextWindow } = usage;
-	const selector = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "";
-	const trigger = compactionTriggerTokens(readCompactionConfig(), selector, contextWindow);
+	const trigger = compactionTriggerTokens(compaction, selector, contextWindow);
 	const limit = trigger ?? contextWindow;
 	const percent = Math.round((tokens / limit) * 100);
 	const color: Color = percent >= 90 ? "error" : percent >= 70 ? "warning" : "text";
@@ -284,32 +332,43 @@ function formatCacheHitRate(ctx: ExtensionContext, paint: Paint): string {
 
 export default function (pi: ExtensionAPI) {
 	pi.setLabel("Status line: path, context, remaining quota");
-	let quota = "";
+	let reports: unknown;
 	let cache = "";
+	let shownModel = "";
+
+	const refreshQuota = async (ctx: ExtensionContext) => {
+		const usage = ctx.modelRegistry.authStorage.usage;
+		if (!usage.reports) return;
+		try {
+			reports = await usage.reports({
+				baseUrlResolver: (provider: string) => ctx.modelRegistry.getProviderBaseUrl(provider),
+			});
+		} catch {
+			// Keep the last reports; the next poll retries.
+		}
+		publish(ctx);
+	};
 
 	const publish = (ctx: ExtensionContext) => {
 		const paint: Paint = (color, text) => ctx.ui.theme.fg(color, text);
-		const context = [formatContext(ctx, paint), cache].filter(Boolean).join(paint("dim", " · "));
-		const parts = [paint("statusLinePath", `${FOLDER_ICON} ${shortPath(ctx.cwd)}`), context, quota].filter(Boolean);
+		const model = ctx.models.current();
+		const selector = model ? `${model.provider}/${model.id}` : "";
+		const config = readConfig();
+		const context = [formatContext(ctx, selector, config.compaction, paint), cache].filter(Boolean).join(paint("dim", " · "));
+		const quota = model ? formatQuota(reports, model.provider, model.id, paint) : "";
+		const others = formatOtherQuotas(
+			reports,
+			config.roleProviders.filter(provider => provider !== model?.provider),
+			paint,
+		);
+		const parts = [paint("statusLinePath", `${FOLDER_ICON} ${shortPath(ctx.cwd)}`), context, quota, others].filter(Boolean);
 		ctx.ui.setStatus("statusline", parts.join(paint("dim", "  │  ")));
-	};
-
-	const refreshQuota = async (ctx: ExtensionContext) => {
-		const model = ctx.model;
-		const usage = ctx.modelRegistry.authStorage.usage;
-		if (!model || !usage.reports) {
-			quota = "";
-		} else {
-			try {
-				const reports = await usage.reports({
-					baseUrlResolver: (provider: string) => ctx.modelRegistry.getProviderBaseUrl(provider),
-				});
-				quota = formatQuota(reports, model.provider, model.id, (color, text) => ctx.ui.theme.fg(color, text));
-			} catch {
-				// Keep the last value; the next refresh retries.
-			}
+		// The held reports cover every provider, so a model switch redraws at once; the poll fetches
+		// the newest report for the new provider.
+		if (selector !== shownModel) {
+			shownModel = selector;
+			void refreshQuota(ctx);
 		}
-		publish(ctx);
 	};
 
 	const refresh = (_event: unknown, ctx: ExtensionContext) => {
@@ -320,11 +379,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (event, ctx) => {
 		refresh(event, ctx);
 		ctx.setInterval(() => void refreshQuota(ctx), QUOTA_REFRESH_MS);
-		// Context grows inside a turn; setStatus ignores an unchanged value, so polling is cheap.
+		// Context grows inside a turn and the model can change between turns; setStatus ignores an
+		// unchanged value, so polling is cheap.
 		ctx.setInterval(() => publish(ctx), CONTEXT_REFRESH_MS);
 	});
 	pi.on("session_switch", refresh);
-	// Turn ends pick up /move, model switches, and fresh quota.
 	pi.on("turn_end", refresh);
 	pi.on("session_compact", (_event, ctx) => publish(ctx));
 }
