@@ -159,9 +159,19 @@ update:
   auto: true
 defaultThinkingLevel: high
 display:
-  showTokenUsage: true
-  showTurnTime: true
   cacheMissMarker: true
+  usage:
+    items:
+      - turn.time
+      - turn.tokens
+      - turn.cost
+      - request.stamp
+      - request.input
+      - request.output
+      - request.cache
+      - request.ttft
+      - request.rate
+      - request.delta
 power:
   sleepPrevention: system
 input:
