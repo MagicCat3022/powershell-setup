@@ -49,6 +49,8 @@ const red = run(failing, "vitest run | tail -1");
 check("a failing test fails the command, output kept", red.status === 1 && red.stdout.includes("1 failed"), `${red.status} ${red.stdout}`);
 const chained = run("vitest() { echo ' Tests  1 failed'; echo noise; return 1; }", "vitest run 2>&1 | grep Tests | tail -1");
 check("chained filters all read the output, in order", chained.status === 1 && chained.stdout === " Tests  1 failed\n", JSON.stringify(chained));
+const commented = run(failing, "vitest run | tail -1  # summary\necho next");
+check("a trailing comment stays a comment", commented.status === 0 && commented.stdout === " Tests  1 failed (1)\nnext\n", JSON.stringify(commented));
 const nomatch = run(passing, "vitest run | grep FAIL");
 check("a passing test passes when grep matches nothing", nomatch.status === 0, `status ${nomatch.status}`);
 const head = run(chatty, "vitest run | head -1");

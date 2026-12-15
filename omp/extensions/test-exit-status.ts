@@ -59,7 +59,10 @@ function topLevelPipelines(command: string): Pipeline[] | undefined {
 			depth--;
 		} else if (c === "#" && (i === 0 || /\s/.test(command[i - 1]))) {
 			const newline = command.indexOf("\n", i);
-			i = newline === -1 ? command.length : newline - 1;
+			const stop = newline === -1 ? command.length : newline;
+			// A top-level comment ends the pipeline, so the rewrite leaves it after the group.
+			if (depth === 0) close(i, stop);
+			i = stop - 1;
 		} else if (depth === 0) {
 			const next = command[i + 1];
 			if (c === "|" && next === "|") {
