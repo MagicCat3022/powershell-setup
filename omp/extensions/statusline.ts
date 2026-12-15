@@ -3,8 +3,10 @@
  *
  * - path: inside a git repo the path starts at the repo root; elsewhere home is `~`.
  *   At most the last 3 folders are kept (`…/a/b/c`).
- * - context: used tokens, and where auto-compaction fires for the active model
- *   (`ctx 276k/1M · compacts at 375k (99k left)`), colored by progress toward that point.
+ * - context: a bar and percent of the auto-compaction point for the active model
+ *   (`▰▰▰▰▱▱▱▱▱▱ 42% 126k/300k`).
+ * - cache: share of prompt tokens read from the prompt cache across the session's branch
+ *   (`cache 92%`), green from 80%, yellow from 50%, red below.
  * - quota: REMAINING subscription quota for the active model's provider
  *   (`left 5h 88% (2h 24m) · 7d 95% (6d 8h)`), colored by what is left.
  *
@@ -24,9 +26,21 @@ const FOLDER_ICON = "\uf07b";
 const CLOCK_ICON = "\uf017";
 const CONTEXT_ICON = "\uf1c0";
 const CONFIG_PATH = path.join(os.homedir(), ".omp", "agent", "config.yml");
-
 type Color = "success" | "warning" | "error" | "muted" | "dim" | "text" | "statusLinePath";
 type Paint = (color: Color, text: string) => string;
+
+const BAR_WIDTH = 10;
+
+/** `▰▰▰▰▱▱▱▱▱▱`: each filled cell colored by where it ends (green to 40%, yellow to 80%, red past it). */
+function bar(percent: number, paint: Paint): string {
+	const filled = Math.min(BAR_WIDTH, Math.max(0, Math.round((percent / 100) * BAR_WIDTH)));
+	let out = "";
+	for (let i = 1; i <= filled; i++) {
+		const end = (i / BAR_WIDTH) * 100;
+		out += paint(end <= 40 ? "success" : end <= 80 ? "warning" : "error", "▰");
+	}
+	return out + paint("dim", "▱".repeat(BAR_WIDTH - filled));
+}
 
 // ── path ────────────────────────────────────────────────────────────────────
 
@@ -238,18 +252,32 @@ function formatContext(ctx: ExtensionContext, paint: Paint): string {
 	const usage = ctx.getContextUsage();
 	if (!usage || !(usage.contextWindow > 0)) return "";
 	const { tokens, contextWindow } = usage;
-	const used = `${CONTEXT_ICON} ${formatTokens(tokens)}/${formatTokens(contextWindow)}`;
 	const selector = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "";
 	const trigger = compactionTriggerTokens(readCompactionConfig(), selector, contextWindow);
-	if (trigger === undefined) {
-		const share = tokens / contextWindow;
-		const color: Color = share >= 0.9 ? "error" : share >= 0.7 ? "warning" : "text";
-		return `${paint(color, used)} ${paint("muted", "(auto-compact off)")}`;
+	const limit = trigger ?? contextWindow;
+	const percent = Math.round((tokens / limit) * 100);
+	const color: Color = percent >= 90 ? "error" : percent >= 70 ? "warning" : "text";
+	const figures = `${paint(color, `${percent}%`)} ${paint("muted", `${formatTokens(tokens)}/${formatTokens(limit)}`)}`;
+	const off = trigger === undefined ? ` ${paint("muted", "(auto-compact off)")}` : "";
+	return `${paint("muted", CONTEXT_ICON)} ${bar(percent, paint)} ${figures}${off}`;
+}
+
+// ── cache hit rate ──────────────────────────────────────────────────────────
+
+/** Cache reads over all prompt tokens of the branch's assistant messages. */
+function formatCacheHitRate(ctx: ExtensionContext, paint: Paint): string {
+	let read = 0;
+	let total = 0;
+	for (const entry of ctx.sessionManager.getBranch()) {
+		if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+		const { input, cacheRead, cacheWrite } = entry.message.usage;
+		read += cacheRead;
+		total += input + cacheRead + cacheWrite;
 	}
-	const progress = tokens / trigger;
-	const color: Color = progress >= 0.9 ? "error" : progress >= 0.7 ? "warning" : "success";
-	const left = Math.max(0, trigger - tokens);
-	return `${paint(color, used)} ${paint("muted", `· compacts at ${formatTokens(trigger)}`)} ${paint(color, `(${formatTokens(left)} left)`)}`;
+	if (total === 0) return "";
+	const percent = Math.round((read / total) * 100);
+	const color: Color = percent >= 80 ? "success" : percent >= 50 ? "warning" : "error";
+	return `${paint("muted", "cache")} ${paint(color, `${percent}%`)}`;
 }
 
 // ── wiring ──────────────────────────────────────────────────────────────────
@@ -257,14 +285,12 @@ function formatContext(ctx: ExtensionContext, paint: Paint): string {
 export default function (pi: ExtensionAPI) {
 	pi.setLabel("Status line: path, context, remaining quota");
 	let quota = "";
+	let cache = "";
 
 	const publish = (ctx: ExtensionContext) => {
 		const paint: Paint = (color, text) => ctx.ui.theme.fg(color, text);
-		const parts = [
-			paint("statusLinePath", `${FOLDER_ICON} ${shortPath(ctx.cwd)}`),
-			formatContext(ctx, paint),
-			quota,
-		].filter(Boolean);
+		const context = [formatContext(ctx, paint), cache].filter(Boolean).join(paint("dim", " · "));
+		const parts = [paint("statusLinePath", `${FOLDER_ICON} ${shortPath(ctx.cwd)}`), context, quota].filter(Boolean);
 		ctx.ui.setStatus("statusline", parts.join(paint("dim", "  │  ")));
 	};
 
@@ -287,6 +313,7 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	const refresh = (_event: unknown, ctx: ExtensionContext) => {
+		cache = formatCacheHitRate(ctx, (color, text) => ctx.ui.theme.fg(color, text));
 		publish(ctx);
 		void refreshQuota(ctx);
 	};
