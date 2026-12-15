@@ -165,7 +165,7 @@ export function lineage(sessions: SessionView): Set<string> {
 	return ids;
 }
 
-/** The line main ends its reply with, and the line the widget shows. */
+/** The line main ends its reply with. */
 export const readyLine = (q: Question) => `${label(q)}: ${q.question.replace(/\s+/g, " ")}`;
 
 function summary(a: Answer): string {
@@ -548,14 +548,12 @@ export default function questions(pi: ExtensionAPI): void {
 	};
 	const isChanged = (q: Question) => q.readRevision > 0 && q.revision > q.readRevision;
 
-	/** The status count and the above-prompt list of this session's open questions. */
+	/** The status count of this session's open questions. */
 	const publish = (ctx: ExtensionContext) => {
 		const open = mine(ctx, load(file)).filter(q => q.status === "open");
 		const changed = open.filter(isChanged).length;
 		const parts = [open.length ? `${open.length} open` : "", changed ? `${changed} changed` : ""].filter(Boolean);
 		ctx.ui.setStatus("questions", parts.length ? ctx.ui.theme.fg("warning", `Questions: ${parts.join(", ")}`) : undefined);
-		const lines = open.map(q => (isChanged(q) ? readyLine(q).replace(": ", " [changed]: ") : readyLine(q)));
-		ctx.ui.setWidget("questions", lines.length ? lines : undefined, { placement: "aboveEditor" });
 	};
 
 	/** Marks this session's answers delivered once its history holds them. */
@@ -613,6 +611,10 @@ export default function questions(pi: ExtensionAPI): void {
 			reconcile(ctx);
 			const result = runTool(file, docsDir, params, ctx.sessionManager.getSessionId(), ctx.cwd, scope(ctx));
 			publish(ctx);
+			// omp's own turn-end notification on Windows Terminal is this BEL: a tab badge and taskbar flash.
+			if (params.action === "open" && !result.error && ctx.hasUI && !/^(off|0|false)$/i.test(process.env.PI_NOTIFICATIONS ?? "")) {
+				process.stdout.write("\x07");
+			}
 			return { content: [{ type: "text", text: result.text }], isError: result.error };
 		},
 	});

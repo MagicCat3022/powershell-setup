@@ -9,8 +9,8 @@ These rules add to "Number decision questions" in the imported file.
   the work has one, and a markdown context that says what the question is, why you ask it, what
   it blocks, and why you recommend the option. The tool gives the number. End the chat reply
   with the ready line the tool returns, `Q<n> (<KEY>): <short question>`, one per question, and
-  end the turn. The user sees this session's open questions above the prompt and opens them
-  with `/questions` or Alt+Q. Each session sees only its own questions and those of its parent
+  end the turn. The user sees a count of this session's open questions below the prompt and
+  opens them with `/questions` or Alt+Q. Each session sees only its own questions and those of its parent
   sessions (a rewind, `/branch`, or fork). Ending the turn gives the advisor a chance to review
   the question before you act on the user's answer. A slow review can still arrive later, so
   weigh a late note against the work already done. When the tool is not loaded, ask in chat and

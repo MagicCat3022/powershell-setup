@@ -98,7 +98,6 @@ const ctx = {
 		confirm: async () => true,
 		notify() {},
 		setStatus() {},
-		setWidget() {},
 		onTerminalInput: () => () => {},
 		theme: { fg: (_color: string, text: string) => text },
 	},

@@ -127,7 +127,6 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 		forms: [] as string[],
 		notes: [] as string[],
 		status: undefined as string | undefined,
-		widget: undefined as string[] | undefined,
 		/** Esc presses a terminal input listener took. */
 		swallowed: 0,
 		/** Esc presses no listener took; omp hands those to the composer, which stops main's turn. */
@@ -183,9 +182,6 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 			notify: (message: string) => shown.notes.push(message),
 			setStatus: (_key: string, value: string | undefined) => {
 				shown.status = value;
-			},
-			setWidget: (_key: string, lines: string[] | undefined, options?: { placement?: string }) => {
-				shown.widget = lines && options?.placement === "aboveEditor" ? lines : undefined;
 			},
 			onTerminalInput: (listener: InputListener) => {
 				listeners.push(listener);
@@ -471,14 +467,14 @@ try {
 	const updated = text(await m.tool({ action: "update", number: 50, change: "Reworded the context" }, main.ctx));
 	check("the update result ends with the ready line", updated.endsWith("\nQ50 (ABC-1): Still mine?") && !updated.includes("/questions"), updated);
 	check(
-		"another session's questions stay out of this session's count and widget",
-		main.shown.status === "Questions: 1 open" && JSON.stringify(main.shown.widget) === JSON.stringify(["Q50 (ABC-1): Still mine?"]),
+		"another session's questions stay out of this session's count",
+		main.shown.status === "Questions: 1 open",
 		main.shown,
 	);
 	await m.emit("agent_end", s9.ctx);
 	check(
-		"each session's widget lists its own open questions",
-		s9.shown.status === "Questions: 1 open" && JSON.stringify(s9.shown.widget) === JSON.stringify(["Q48 (ABC-9): Other session's question?"]),
+		"each session counts its own open questions",
+		s9.shown.status === "Questions: 1 open",
 		s9.shown,
 	);
 	const listed = text(await m.tool({ action: "list" }, main.ctx));
@@ -513,8 +509,8 @@ try {
 	await m.emit("session_start", child.ctx);
 	const childList = text(await m.tool({ action: "list" }, child.ctx));
 	check(
-		"a child session counts, shows, and lists its parent's open question",
-		child.shown.status === "Questions: 1 open" && JSON.stringify(child.shown.widget) === JSON.stringify(["Q50 (ABC-1): Still mine?"]) && childList.includes("\nQ50 (ABC-1): Still mine?"),
+		"a child session counts and lists its parent's open question",
+		child.shown.status === "Questions: 1 open" && childList.includes("\nQ50 (ABC-1): Still mine?"),
 		{ shown: child.shown, childList },
 	);
 	const header = (id: string, parent: string) => `${JSON.stringify({ type: "session", version: 3, id, parentSession: parent })}\n{"type":"message"}\n`;
@@ -533,8 +529,8 @@ try {
 	await m.command("", child.ctx);
 	check(
 		"a child session answers its parent's question",
-		m.sent.length === 1 && !!m.sent[0]?.content.startsWith("Answer to Q50 (ABC-1) from /questions.") && question(50).status === "answered" && child.shown.widget === undefined,
-		{ sent: m.sent, widget: child.shown.widget },
+		m.sent.length === 1 && !!m.sent[0]?.content.startsWith("Answer to Q50 (ABC-1) from /questions.") && question(50).status === "answered" && child.shown.status === undefined,
+		{ sent: m.sent, status: child.shown.status },
 	);
 	// The session moves to a new id (a lease conflict) after the answer went out under the old one.
 	const moved = session({ id: "s1-moved", parent: "s1-child" });
