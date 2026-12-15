@@ -8,7 +8,7 @@
  * - cache: share of prompt tokens read from the prompt cache across the session's branch
  *   (`cache 92%`), green from 80%, yellow from 50%, red below.
  * - quota: REMAINING subscription quota for the active model's provider
- *   (`left 5h 88% (2h 24m) · 7d 95% (6d 8h)`), colored by what is left.
+ *   (`5h 88% (2h 24m) · 7d 95% (6d 8h)`), colored by what is left.
  *
  * omp strips colors from statuses inside the bar's `status` segment and keeps them only on the
  * hook-status lines below the bar, so this needs `statusLine.showHookStatus: true` and no
@@ -152,7 +152,7 @@ export function formatQuota(
 		parts.push(`${paint("text", w.label)} ${paint(color, `${left}%`)}${reset}`);
 	}
 	if (parts.length === 0) return "";
-	return `${paint("muted", `${CLOCK_ICON} left`)} ${parts.join(paint("dim", " · "))}`;
+	return `${paint("muted", CLOCK_ICON)} ${parts.join(paint("dim", " · "))}`;
 }
 
 // ── context and auto-compaction ─────────────────────────────────────────────
