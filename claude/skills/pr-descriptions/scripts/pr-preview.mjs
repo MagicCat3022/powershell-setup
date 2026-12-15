@@ -55,7 +55,8 @@ function imageBytes(src) {
 
 const missing = [];
 let referenced = 0;
-const rendered = marked.parse(readFileSync(bodyPath, "utf8"), { gfm: true, breaks: true });
+const source = readFileSync(bodyPath, "utf8");
+const rendered = marked.parse(source, { gfm: true, breaks: true });
 const body = rendered.replace(/(<img\b[^>]*?\ssrc=)"([^"]+)"/g, (whole, head, attr) => {
 		referenced++;
 		const src = attr.replace(/&amp;/g, "&");
@@ -75,6 +76,32 @@ if (split.test.lines > split.product.lines) {
 	warnings.push(`Test lines (${split.test.lines}) exceed product lines (${split.product.lines}).`);
 }
 for (const src of missing) warnings.push(`Image not embedded: ${src}`);
+
+// Phrases the "Never in a description" rules of SKILL.md forbid. Headings and checkboxes come from
+// the repo template, and code, comments and image lines are not prose, so they are skipped.
+const WORDING = [
+	["history or contrast", /\b(?:previously|used to|no longer|anymore|rather than|instead of|now|today|before this)\b/i],
+	["reason clause", /, so\b/i],
+	["says what the diff lacks", /\bno (?:\w+ ){0,3}changes?\b/i],
+	["addresses the reader", /\b(?:you|your|the reviewer|note that|watch for)\b/i],
+	["reports checks", /\b\d+ (?:\w+ )?(?:passed|passing|passes)\b|\b(?:tsc|eslint|prettier|lint|tests?)\b[^.]*\b(?:clean|green|pass(?:es|ed)?)\b/i],
+	["repeats the conversation", /\b(?:as requested|matches the spec|verified at|as agreed)\b/i],
+	["how the work was done", /\b(?:Claude|subagents?|Co-Authored-By)\b/i],
+];
+let fenced = false;
+let comment = false;
+source.split(/\r?\n/).forEach((line, i) => {
+	if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
+	const skip = fenced || comment || /^\s*(?:```|~~~|#|[-*] \[[ xX]\]|!\[|<img\b)/.test(line);
+	if (line.includes("<!--")) comment = !line.includes("-->", line.indexOf("<!--"));
+	else if (comment && line.includes("-->")) comment = false;
+	if (skip || line.includes("<!--")) return;
+	const prose = line.replace(/`[^`]*`/g, "");
+	for (const [rule, pattern] of WORDING) {
+		const hit = pattern.exec(prose);
+		if (hit) warnings.push(`Wording, line ${i + 1}, ${rule}: "${hit[0]}" in "${line.trim().slice(0, 100)}"`);
+	}
+});
 
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>PR preview: ${esc(title)}</title>

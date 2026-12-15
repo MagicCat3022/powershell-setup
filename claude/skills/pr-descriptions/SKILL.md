@@ -75,7 +75,9 @@ node ~/.claude/skills/pr-descriptions/scripts/pr-preview.mjs --body <md> --workt
 
 The page shows the title, the `git diff --stat` line, the changed lines split into test and
 product files, and the body as GitHub renders it, with every image inlined. A warning line
-appears when test lines exceed product lines or an image cannot be inlined. The title comes from
+appears when test lines exceed product lines, when an image cannot be inlined, and for each body
+line with a phrase the "Never in a description" list forbids. Fix each wording warning, or keep
+the line when the match is a false hit. The title comes from
 `--title-file`, or from `pr-title.txt` beside the body.
 
 **Publish after approval.** Run `pr-publish.mjs` with the same arguments plus `--ticket <KEY>`,
