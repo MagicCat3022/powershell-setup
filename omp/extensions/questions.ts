@@ -11,6 +11,7 @@
  * Without OMP_DOCS_DIR the extension writes no file but its own store.
  */
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -554,6 +555,29 @@ function runTool(file: string, docsDir: string | undefined, p: Params, sessionId
 	return result;
 }
 
+const TOAST_BODY = "Answer with Alt+Q, or click the questions count under the composer.";
+
+// Windows PowerShell 5.1, as PowerShell 7 has no WinRT types. The toast uses PowerShell's app id,
+// which Windows registers; the text comes through the environment, never into the script.
+const TOAST_SCRIPT = [
+	"[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null",
+	"$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)",
+	"$n = $t.GetElementsByTagName('text')",
+	"$n.Item(0).AppendChild($t.CreateTextNode($env:OMP_TOAST_TITLE)) > $null",
+	"$n.Item(1).AppendChild($t.CreateTextNode($env:OMP_TOAST_BODY)) > $null",
+	"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($t))",
+].join("; ");
+
+function showToast(title: string, body: string): void {
+	const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", TOAST_SCRIPT], {
+		env: { ...process.env, OMP_TOAST_TITLE: title, OMP_TOAST_BODY: body },
+		stdio: "ignore",
+		windowsHide: true,
+		detached: true,
+	});
+	child.unref();
+}
+
 // ── wiring ──────────────────────────────────────────────────────────────────
 
 export default function questions(pi: ExtensionAPI): void {
@@ -646,9 +670,12 @@ export default function questions(pi: ExtensionAPI): void {
 			reconcile(ctx);
 			const result = runTool(file, docsDir, params, ctx.sessionManager.getSessionId(), ctx.cwd, scope(ctx));
 			publish(ctx);
-			// omp's own turn-end notification on Windows Terminal is this BEL: a tab badge and taskbar flash.
 			if (params.action === "open" && !result.error && ctx.hasUI && !/^(off|0|false)$/i.test(process.env.PI_NOTIFICATIONS ?? "")) {
-				process.stdout.write("\x07");
+				// Tern hides the bell of a program that reports its status, as omp does, and alerts only
+				// once a turn ends; a Windows toast reaches the user while the turn still runs.
+				if (nativeRendering() && process.platform === "win32") showToast(result.text.split("\n").at(-1) ?? "", TOAST_BODY);
+				// omp's own turn-end notification on Windows Terminal is this BEL: a tab badge and taskbar flash.
+				else process.stdout.write("\x07");
 			}
 			return { content: [{ type: "text", text: result.text }], isError: result.error };
 		},
