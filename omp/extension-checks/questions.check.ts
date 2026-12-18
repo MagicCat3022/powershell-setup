@@ -12,6 +12,8 @@ const file = path.join(dir, "questions.json");
 const sessionDir = path.join(dir, "sessions");
 fs.mkdirSync(sessionDir);
 process.env.OMP_QUESTIONS_FILE = file;
+// The checks drive the plain-terminal status, also when they run in a Tern pane.
+process.env.PI_TUI_NATIVE = "0";
 
 let failures = 0;
 let total = 0;

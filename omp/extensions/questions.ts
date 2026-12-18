@@ -14,6 +14,7 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isTernNative } from "./lib/tern-env.ts";
 
 export const TOOL = "question";
 export const ANSWER_TYPE = "questions.answer";
@@ -553,7 +554,13 @@ export default function questions(pi: ExtensionAPI): void {
 		const open = mine(ctx, load(file)).filter(q => q.status === "open");
 		const changed = open.filter(isChanged).length;
 		const parts = [open.length ? `${open.length} open` : "", changed ? `${changed} changed` : ""].filter(Boolean);
-		ctx.ui.setStatus("questions", parts.length ? ctx.ui.theme.fg("warning", `Questions: ${parts.join(", ")}`) : undefined);
+		const text = parts.length ? `Questions: ${parts.join(", ")}` : undefined;
+		// Tern draws hook statuses without color; the widget module loads pi-tui, which the checks run without.
+		if (isTernNative()) {
+			void import("./lib/tern-widget.ts").then(m => m.setSpanWidget(ctx, "questions", text ? [[{ t: text, c: "warning" }]] : undefined));
+		} else {
+			ctx.ui.setStatus("questions", text && ctx.ui.theme.fg("warning", text));
+		}
 	};
 
 	/** Marks this session's answers delivered once its history holds them. */

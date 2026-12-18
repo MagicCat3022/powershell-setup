@@ -2,7 +2,11 @@
 // Checks that the status line quota follows a model switch and reports written by other
 // sessions without waiting for a turn, and that it shows the tightest window of the other
 // providers named in modelRoles. omp, Bun's YAML parser, and the usage cache are faked.
-import statusline, { formatOtherQuotas } from "../extensions/statusline.ts";
+import { formatOtherQuotas } from "../extensions/lib/statusline-core.ts";
+import statusline from "../extensions/statusline.ts";
+
+// The checks drive the plain-terminal version, also when they run in a Tern pane.
+process.env.PI_TUI_NATIVE = "0";
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -38,8 +42,7 @@ const stripped = (s: string) => s.replace(/[\uf000-\uf8ff]/g, "").replace(/\s+/g
 const others = stripped(formatOtherQuotas(
 	[report("openai-codex", 0.27, 0.58), report("opencode-go", 0, 0)],
 	["openai-codex", "local", "opencode-go"],
-	plain,
-));
+).map(s => s.t).join(""));
 check("other providers show every window, in order, skipping providers without a report", others === "codex 5h 73% · 7d 42% │ go 5h 100% · 7d 100%", others);
 
 // One session with a fake omp around it.
