@@ -14,8 +14,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "questions-record-"));
 const home = path.join(dir, "home");
 process.env.USERPROFILE = home;
 process.env.HOME = home;
-// The checks drive the plain-terminal status, also when they run in a Tern pane.
-process.env.PI_TUI_NATIVE = "0";
+await import("./stub-pi-tui.ts");
 const { default: questions, load, recordAnswer } = await import("../extensions/questions.ts");
 
 const TASK = [

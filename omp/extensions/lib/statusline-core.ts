@@ -368,22 +368,26 @@ export interface StatusParts {
 }
 
 /**
- * Registers the status line's events and polls on `pi`. `show` receives the parts on every
- * redraw (every {@link CONTEXT_REFRESH_MS} and after each quota poll), changed or not.
+ * Registers the status line's events and polls on `pi`. While `active()` holds, `show` receives
+ * the parts on every redraw (every {@link CONTEXT_REFRESH_MS} and after each quota poll), changed
+ * or not; the first redraw after it stops holding passes `undefined` to clear what it showed.
+ * `active` is read per redraw, because whether omp renders natively can change while it runs.
  */
 export function installStatusline(
 	pi: ExtensionAPI,
 	label: string,
-	show: (ctx: ExtensionContext, parts: StatusParts) => void,
+	active: () => boolean,
+	show: (ctx: ExtensionContext, parts: StatusParts | undefined) => void,
 ): void {
 	pi.setLabel(label);
 	let reports: unknown;
 	let cache: Spans = [];
 	let shownModel = "";
+	let shown = false;
 
 	const refreshQuota = async (ctx: ExtensionContext) => {
 		const usage = ctx.modelRegistry.authStorage.usage;
-		if (!usage.reports) return;
+		if (!usage.reports || !active()) return;
 		try {
 			reports = await usage.reports({
 				baseUrlResolver: (provider: string) => ctx.modelRegistry.getProviderBaseUrl(provider),
@@ -395,6 +399,12 @@ export function installStatusline(
 	};
 
 	const publish = (ctx: ExtensionContext) => {
+		if (!active()) {
+			if (shown) show(ctx, undefined);
+			shown = false;
+			return;
+		}
+		shown = true;
 		const model = ctx.models.current();
 		const selector = model ? `${model.provider}/${model.id}` : "";
 		const config = readConfig();

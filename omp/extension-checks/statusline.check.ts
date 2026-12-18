@@ -1,12 +1,15 @@
 // Run: node --experimental-strip-types --no-warnings ~/.omp/agent/extension-checks/statusline.check.ts
 // Checks that the status line quota follows a model switch and reports written by other
 // sessions without waiting for a turn, and that it shows the tightest window of the other
-// providers named in modelRoles. omp, Bun's YAML parser, and the usage cache are faked.
-import { formatOtherQuotas } from "../extensions/lib/statusline-core.ts";
-import statusline from "../extensions/statusline.ts";
+// providers named in modelRoles, and that in Tern's native interface only the Tern version shows it.
+// omp, pi-tui, Bun's YAML parser, and the usage cache are faked.
+import "./stub-pi-tui.ts";
+import { setNative } from "./stubs/pi-tui.ts";
 
-// The checks drive the plain-terminal version, also when they run in a Tern pane.
-process.env.PI_TUI_NATIVE = "0";
+// Dynamic: the extensions import pi-tui, which resolves only once stub-pi-tui.ts has run.
+const { formatOtherQuotas } = await import("../extensions/lib/statusline-core.ts");
+const { default: statusline } = await import("../extensions/statusline.ts");
+const { default: statuslineTern } = await import("../extensions/statusline-tern.ts");
 
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -100,6 +103,45 @@ const poll = timers.find(t => t.ms <= 30_000 && t.ms !== fastest());
 check("the usage cache is polled at least every 30 s", poll !== undefined, JSON.stringify(timers.map(t => t.ms)));
 await tick(poll?.ms ?? -1);
 check("a report another session wrote shows after the poll", status.endsWith("5h 50% · 7d 40%"), status);
+
+// Tern's native interface: both extensions load, as omp loads every file in extensions/.
+type Node = { type: string; props: { spans?: { t: string; s?: string }[]; children?: Node[] } };
+const tern = { statuses: [] as string[], widget: undefined as Node | undefined };
+const ternHandlers: Record<string, ((event: unknown, ctx: unknown) => void)[]> = {};
+const ternTimers: { fn: () => void; ms: number }[] = [];
+const ternCtx = {
+	...ctx,
+	models: { current: () => ({ provider: "anthropic", id: "claude-opus-5-5" }) },
+	modelRegistry: { authStorage: { usage: { reports: async () => [report("anthropic", 0.12, 0.02), report("openai-codex", 0.27, 0.58), report("opencode-go", 0, 0)] } }, getProviderBaseUrl: () => undefined },
+	setInterval: (fn: () => void, ms: number) => ternTimers.push({ fn, ms }),
+	ui: {
+		theme: { fg: plain },
+		setStatus: (key: string, text: string | undefined) => text && tern.statuses.push(key),
+		setWidget: (key: string, content: (() => Node) | undefined) => {
+			if (key === "statusline") tern.widget = content?.();
+		},
+	},
+};
+const ternApi = { setLabel: () => {}, on: (name: string, h: (e: unknown, c: unknown) => void) => (ternHandlers[name] ??= []).push(h) };
+statusline(ternApi as never);
+statuslineTern(ternApi as never);
+setNative(true);
+for (const h of ternHandlers.session_start) h({}, ternCtx);
+await settle();
+for (const t of ternTimers) t.fn();
+await settle();
+const rows = (tern.widget?.props.children ?? []).map(row => row.props.spans ?? []);
+const rowText = rows.map(spans => stripped(spans.map(s => s.t).join("")));
+check(
+	"Tern: quota shows in the widget, the other providers on its second row, and no hook status",
+	tern.statuses.length === 0 && rowText[0]?.endsWith("5h 88% · 7d 98%") && rowText[1] === "codex 5h 73% · 7d 42% │ go 5h 100% · 7d 100%",
+	JSON.stringify({ statuses: tern.statuses, rowText }),
+);
+check(
+	"Tern: percentages carry Tern's color tokens",
+	rows[0]?.find(s => s.t === "88%")?.s === "success" && rows[1]?.find(s => s.t === "73%")?.s === "success",
+	JSON.stringify(rows),
+);
 
 console.log(failed ? `${failed} check(s) failed` : "all checks pass");
 process.exit(failed ? 1 : 0);

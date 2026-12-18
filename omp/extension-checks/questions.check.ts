@@ -5,15 +5,17 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import questions, { ANSWER_TYPE, CLOSE, escapeKey, load } from "../extensions/questions.ts";
+import "./stub-pi-tui.ts";
+import { setNative } from "./stubs/pi-tui.ts";
+
+// Dynamic: questions.ts imports pi-tui, which resolves only once stub-pi-tui.ts has run.
+const { default: questions, ANSWER_TYPE, CLOSE, escapeKey, load } = await import("../extensions/questions.ts");
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "questions-check-"));
 const file = path.join(dir, "questions.json");
 const sessionDir = path.join(dir, "sessions");
 fs.mkdirSync(sessionDir);
 process.env.OMP_QUESTIONS_FILE = file;
-// The checks drive the plain-terminal status, also when they run in a Tern pane.
-process.env.PI_TUI_NATIVE = "0";
 
 let failures = 0;
 let total = 0;
@@ -129,6 +131,8 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 		forms: [] as string[],
 		notes: [] as string[],
 		status: undefined as string | undefined,
+		/** The spans of the questions widget Tern's native interface shows. */
+		widget: undefined as { t: string; s?: string }[] | undefined,
 		/** Esc presses a terminal input listener took. */
 		swallowed: 0,
 		/** Esc presses no listener took; omp hands those to the composer, which stops main's turn. */
@@ -184,6 +188,9 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 			notify: (message: string) => shown.notes.push(message),
 			setStatus: (_key: string, value: string | undefined) => {
 				shown.status = value;
+			},
+			setWidget: (_key: string, content: (() => { props: { children: { props: { spans: { t: string; s?: string }[] } }[] } }) | undefined) => {
+				shown.widget = content?.().props.children[0]?.props.spans;
 			},
 			onTerminalInput: (listener: InputListener) => {
 				listeners.push(listener);
@@ -249,6 +256,17 @@ try {
 		reread.shown.forms[0],
 	);
 	check("reading clears the changed flag", reread.shown.status === "Questions: 2 open", reread.shown.status);
+
+	// ── Tern's native interface ──────────────────────────────────────────
+	setNative(true);
+	const inTern = session();
+	await b.emit("session_start", inTern.ctx);
+	setNative(false);
+	check(
+		"in Tern the count shows as a warning-colored widget, with no hook status",
+		inTern.shown.status === undefined && JSON.stringify(inTern.shown.widget) === JSON.stringify([{ t: "Questions: 2 open", s: "warning" }]),
+		inTern.shown,
+	);
 
 	// ── leaving /questions ───────────────────────────────────────────────
 	// Runs /questions and returns the error it threw, or "", so a throw fails the check that runs it.

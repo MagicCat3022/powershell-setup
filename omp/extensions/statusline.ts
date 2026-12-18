@@ -8,16 +8,15 @@
  * `status` in `statusLine.leftSegments`/`rightSegments`.
  */
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { nativeRendering } from "@oh-my-pi/pi-tui";
 import { installStatusline, joinSpans, PART_SEP } from "./lib/statusline-core.ts";
-import { isTernNative } from "./lib/tern-env.ts";
 
 export default function (pi: ExtensionAPI) {
-	if (isTernNative()) return;
-	installStatusline(pi, "Status line: path, context, remaining quota", (ctx, parts) => {
-		const [main, others] = [joinSpans([parts.path, parts.context, parts.quota], PART_SEP), parts.others].map(spans =>
-			spans.map(s => ctx.ui.theme.fg(s.c, s.t)).join(""),
+	installStatusline(pi, "Status line: path, context, remaining quota", () => !nativeRendering(), (ctx, parts) => {
+		const [main, others] = (parts ? [joinSpans([parts.path, parts.context, parts.quota], PART_SEP), parts.others] : [[], []]).map(
+			spans => spans.map(s => ctx.ui.theme.fg(s.c, s.t)).join(""),
 		);
-		ctx.ui.setStatus("statusline", main);
+		ctx.ui.setStatus("statusline", main || undefined);
 		// omp draws each status key on its own line, sorted by key, so this line sits under the first.
 		ctx.ui.setStatus("statusline-others", others || undefined);
 	});

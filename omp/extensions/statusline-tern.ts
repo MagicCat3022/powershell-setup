@@ -5,13 +5,12 @@
  * `statusline.ts` draws the plain-terminal version; see `lib/statusline-core.ts` for each part.
  */
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { nativeRendering } from "@oh-my-pi/pi-tui";
 import { installStatusline, joinSpans, PART_SEP } from "./lib/statusline-core.ts";
-import { isTernNative } from "./lib/tern-env.ts";
 import { setSpanWidget } from "./lib/tern-widget.ts";
 
 export default function (pi: ExtensionAPI) {
-	if (!isTernNative()) return;
-	installStatusline(pi, "Status line for Tern: context, remaining quota", (ctx, parts) => {
-		setSpanWidget(ctx, "statusline", [joinSpans([parts.context, parts.quota], PART_SEP), parts.others]);
+	installStatusline(pi, "Status line for Tern: context, remaining quota", nativeRendering, (ctx, parts) => {
+		setSpanWidget(ctx, "statusline", parts && [joinSpans([parts.context, parts.quota], PART_SEP), parts.others]);
 	});
 }
