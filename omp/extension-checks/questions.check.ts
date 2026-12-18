@@ -258,12 +258,14 @@ try {
 	check("reading clears the changed flag", reread.shown.status === "Questions: 2 open", reread.shown.status);
 
 	// ── Tern's native interface ──────────────────────────────────────────
-	setNative(true);
+	// Starts before the native interface does, as a session can, so the first count goes to the hook status.
 	const inTern = session();
 	await b.emit("session_start", inTern.ctx);
+	setNative(true);
+	await b.emit("agent_end", inTern.ctx);
 	setNative(false);
 	check(
-		"in Tern the count shows as a warning-colored widget, with no hook status",
+		"in Tern the count shows as a warning-colored widget, and the hook status clears",
 		inTern.shown.status === undefined && JSON.stringify(inTern.shown.widget) === JSON.stringify([{ t: "Questions: 2 open", s: "warning" }]),
 		inTern.shown,
 	);

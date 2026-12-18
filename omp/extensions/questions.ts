@@ -556,9 +556,11 @@ export default function questions(pi: ExtensionAPI): void {
 		const changed = open.filter(isChanged).length;
 		const parts = [open.length ? `${open.length} open` : "", changed ? `${changed} changed` : ""].filter(Boolean);
 		const text = parts.length ? `Questions: ${parts.join(", ")}` : undefined;
-		// Tern's native interface draws hook statuses without color.
-		if (nativeRendering()) setSpanWidget(ctx, "questions", text ? [[{ t: text, c: "warning" }]] : undefined);
-		else ctx.ui.setStatus("questions", text && ctx.ui.theme.fg("warning", text));
+		// Tern's native interface draws hook statuses without color. Each branch clears the other's
+		// output, since whether omp renders natively can change while it runs.
+		const native = nativeRendering();
+		setSpanWidget(ctx, "questions", native && text ? [[{ t: text, c: "warning" }]] : undefined);
+		ctx.ui.setStatus("questions", native ? undefined : text && ctx.ui.theme.fg("warning", text));
 	};
 
 	/** Marks this session's answers delivered once its history holds them. */

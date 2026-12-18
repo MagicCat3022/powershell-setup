@@ -23,7 +23,8 @@ const shown = new Map<string, string>();
 export function setSpanWidget(ctx: ExtensionContext, key: string, lines: readonly Span[][] | undefined): void {
 	const kept = (lines ?? []).filter(line => line.length > 0);
 	const id = JSON.stringify(kept);
-	if (shown.get(key) === id) return;
+	// A key never shown counts as empty, so clearing it costs nothing outside Tern.
+	if ((shown.get(key) ?? "[]") === id) return;
 	shown.set(key, id);
 	if (kept.length === 0) {
 		ctx.ui.setWidget(key, undefined);
