@@ -382,15 +382,17 @@ export function answerForm(q: Question, lastRead: number, draft: Draft | undefin
 /** Enter submits the form; Ctrl+J types a new line in its text box. */
 const NEW_LINE_HINT = "<p>Ctrl+J starts a new line in your words.</p>";
 
-/** The second form: the user's own words for the option they picked. */
+/** The second form: the user's own words for the options they picked, or their Other answer to confirm. */
 export function wordsForm(q: Question, picks: readonly string[], words: string | undefined): string {
 	return [
 		"<form>",
 		...header(q),
-		`<p>You picked: ${picks.map(p => `<strong>${esc(p)}</strong>`).join(", ")}</p>`,
-		`<label>Your words (optional) <textarea name="words">${esc(words ?? "")}</textarea></label>`,
+		picks.length
+			? `<p>You picked: ${picks.map(p => `<strong>${esc(p)}</strong>`).join(", ")}</p>`
+			: "<p>You answered under <strong>Other</strong>. Check your words before sending.</p>",
+		`<label>Your words${picks.length ? " (optional)" : ""} <textarea name="words">${esc(words ?? "")}</textarea></label>`,
 		NEW_LINE_HINT,
-		"<p>Submit sends your answer, with or without words. Esc goes back to the list and keeps your pick and words for next time. Decline or Cancel drops both. None of them stops the main agent.</p>",
+		"<p>Submit sends your answer. Esc goes back to the options and keeps your words. Decline or Cancel drops both. None of them stops the main agent.</p>",
 		"</form>",
 	].join("\n");
 }
@@ -710,7 +712,11 @@ export default function questions(pi: ExtensionAPI): void {
 	 * Cancel give nothing. On Esc omp's `onAbandon` reports only the fields that differ from the
 	 * form's opening values, and is not called when none does, so `opened` supplies the rest.
 	 */
-	const askForm = async (ctx: ExtensionContext, html: string, opened: FormData): Promise<{ escaped: boolean; data: FormData; notes?: FormNote[] } | undefined> => {
+	const askForm = async (
+		ctx: ExtensionContext,
+		html: string,
+		opened: FormData,
+	): Promise<{ escaped: boolean; data: FormData; notes?: FormNote[] } | undefined> => {
 		let left: FormDraft | undefined;
 		const { value: reply, escaped } = await closeOnEsc(ctx, signal =>
 			ctx.ui.declinableFormDialog!(html, {
@@ -736,23 +742,30 @@ export default function questions(pi: ExtensionAPI): void {
 			return { q: structuredClone(q), lastRead };
 		});
 		publish(ctx);
-		const draft = drafts.get(number);
+		let draft = drafts.get(number);
 		drafts.delete(number);
 		const withWords = !!draft?.words || shown.q.options.length === 0;
-		const opened = shown.q.options.flatMap((o, i) => (draft?.picks?.includes(o.label) ? [`opt-${i + 1}`] : []));
-		const first = await askForm(ctx, answerForm(shown.q, shown.lastRead, draft, withWords), {
-			...(opened.length ? { choice: shown.q.multiple ? opened : opened[0] } : {}),
-			...(withWords ? { words: draft?.words ?? "" } : {}),
-		});
-		if (!first) return;
-		let { picks, words } = readReply(shown.q, first.data, first.notes);
-		if (first.escaped) return keep(number, { picks, words });
-		if (picks && !withWords) {
-			// Notes from the first form start the words, so the user sees them before sending.
-			const second = await askForm(ctx, wordsForm(shown.q, picks, words), { words: words ?? "" });
+		let picks: string[] | undefined;
+		let words: string | undefined;
+		// Esc in the words form comes back here with the picks checked and the words kept.
+		let carried: string | undefined;
+		for (;;) {
+			const opened = shown.q.options.flatMap((o, i) => (draft?.picks?.includes(o.label) ? [`opt-${i + 1}`] : []));
+			const first = await askForm(ctx, answerForm(shown.q, shown.lastRead, draft, withWords), {
+				...(opened.length ? { choice: shown.q.multiple ? opened : opened[0] } : {}),
+				...(withWords ? { words: draft?.words ?? "" } : {}),
+			});
+			if (!first) return;
+			({ picks, words } = readReply(shown.q, first.data, first.notes));
+			if (first.escaped) return keep(number, { picks, words: words ?? carried });
+			if (withWords || (!picks && !words)) break;
+			// An Other answer and notes from the first form start the words, so the user sees them before sending.
+			const second = await askForm(ctx, wordsForm(shown.q, picks ?? [], words ?? carried), { words: words ?? carried ?? "" });
 			if (!second) return;
 			words = typeof second.data.words === "string" && second.data.words.trim() ? second.data.words.trim() : undefined;
-			if (second.escaped) return keep(number, { picks, words });
+			if (!second.escaped) break;
+			draft = { picks };
+			carried = words;
 		}
 		if (!picks && !words) {
 			ctx.ui.notify(`No answer given. ${label(shown.q)} stays ${shown.q.status}.`, "info");

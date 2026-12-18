@@ -308,19 +308,20 @@ try {
 	);
 	const escForm = session();
 	escForm.selects.push(pick("Q42"), pick(CLOSE));
-	escForm.forms.push({ choice: "opt-2" }, new EscAfter({ words: "half typed" }));
+	escForm.forms.push({ choice: "opt-2" }, new EscAfter({ words: "half typed" }), new EscAfter({}));
 	await leave(escForm);
-	const [firstForm = "", wordsBox = ""] = escForm.shown.forms;
+	const [firstForm = "", wordsBox = "", backForm = ""] = escForm.shown.forms;
 	check("the first form shows no words box", !firstForm.includes("<textarea") && firstForm.includes("a box for your own words comes next"), firstForm);
 	check("picking a listed option opens the words box with the pick named", wordsBox.includes("You picked: <strong>B</strong>") && wordsBox.includes('<textarea name="words"></textarea>'), wordsBox);
 	check(
-		"Esc on the words box goes back to the list, sends nothing, and never reaches the composer",
-		escForm.shown.forms.length === 2 && escForm.shown.lists.length === 2 && escForm.shown.swallowed === 1 && escForm.shown.leaked === 0 && escForm.shown.stuck === 0 && b.sent.length === 0,
+		"Esc on the words box goes back to the options with the pick checked, sends nothing, and never reaches the composer",
+		backForm.includes('value="opt-2" checked') && escForm.shown.forms.length === 3 && escForm.shown.swallowed === 2 && escForm.shown.leaked === 0 && escForm.shown.stuck === 0 && b.sent.length === 0,
 		escForm.shown,
 	);
+	check("Esc on the options then goes back to the list", escForm.shown.lists.length === 2, escForm.shown.lists);
 	check(
 		"both forms name Esc, Decline, and Cancel as their ways out",
-		/Esc closes this form.*Decline or Cancel, next to Submit/.test(firstForm) && /Esc goes back to the list.*Decline or Cancel drops both/.test(wordsBox),
+		/Esc closes this form.*Decline or Cancel, next to Submit/.test(firstForm) && /Esc goes back to the options.*Decline or Cancel drops both/.test(wordsBox),
 		escForm.shown.forms,
 	);
 	check("no Esc listener stays after /questions closes", [closing, escList, escForm].every(s => s.listeners.length === 0));
@@ -401,14 +402,18 @@ try {
 	const c = instance();
 	const other = session();
 	other.selects.push(pick("Q42"));
-	other.forms.push({ choice: "Something else entirely" });
+	other.forms.push({ choice: "Something else entirely" }, {});
 	await c.command("", other.ctx);
 	check(
 		"an Other answer reaches main as the user's words",
 		c.sent.length === 1 && c.sent[0].content.includes("Picked option: none") && c.sent[0].content.endsWith("\nSomething else entirely"),
 		c.sent,
 	);
-	check("an Other answer sends at once, without the words box", other.shown.forms.length === 1, other.shown.forms);
+	check(
+		"an Other answer opens the words box with its text to confirm",
+		other.shown.forms.length === 2 && (other.shown.forms[1] ?? "").includes("under <strong>Other</strong>") && (other.shown.forms[1] ?? "").includes(">Something else entirely</textarea>"),
+		other.shown.forms,
+	);
 
 	// ── list as the recovery route ───────────────────────────────────────
 	const before = text(await c.tool({ action: "list" }, other.ctx));
@@ -466,11 +471,15 @@ try {
 	const k = instance();
 	const drafting = session();
 	drafting.selects.push(pick("Q47"), pick("Q47"));
-	drafting.forms.push({ choice: "opt-2" }, new EscAfter({ words: "my words" }), {});
+	drafting.forms.push({ choice: "opt-2" }, new EscAfter({ words: "my words" }), {}, {});
 	await k.command("", drafting.ctx);
 	check(
-		"a reopened draft with words sends at once on Submit, with the pick and the words",
-		drafting.shown.forms.length === 3 && k.sent.length === 1 && k.sent[0].content.includes('Picked option: "Y"') && k.sent[0].content.endsWith("\nmy words"),
+		"after going back from the words box, Submit on the options opens the words again with them kept, and sends both",
+		drafting.shown.forms.length === 4 &&
+			(drafting.shown.forms[3] ?? "").includes(">my words</textarea>") &&
+			k.sent.length === 1 &&
+			k.sent[0].content.includes('Picked option: "Y"') &&
+			k.sent[0].content.endsWith("\nmy words"),
 		{ forms: drafting.shown.forms.length, sent: k.sent },
 	);
 
