@@ -318,23 +318,24 @@ function formatTokens(tokens: number): string {
 	return `${tokens}`;
 }
 
-function formatContext(ctx: ExtensionContext, selector: string, compaction: CompactionConfig): Spans {
+/** Context use against the auto-compaction point: a percent and its figures (`42% 126k/300k`). */
+export interface ContextGauge {
+	percent: number;
+	/** The percent and token figures, as text after a bar. */
+	label: Spans;
+}
+
+function contextGauge(ctx: ExtensionContext, selector: string, compaction: CompactionConfig): ContextGauge | undefined {
 	const usage = ctx.getContextUsage();
-	if (!usage || !(usage.contextWindow > 0)) return [];
+	if (!usage || !(usage.contextWindow > 0)) return undefined;
 	const { tokens, contextWindow } = usage;
 	const trigger = compactionTriggerTokens(compaction, selector, contextWindow);
 	const limit = trigger ?? contextWindow;
 	const percent = Math.round((tokens / limit) * 100);
 	const color: Color = percent >= 90 ? "error" : percent >= 70 ? "warning" : "text";
-	const out = [
-		span("muted", `${CONTEXT_ICON} `),
-		...bar(percent),
-		span("text", " "),
-		span(color, `${percent}%`),
-		span("muted", ` ${formatTokens(tokens)}/${formatTokens(limit)}`),
-	];
-	if (trigger === undefined) out.push(span("muted", " (auto-compact off)"));
-	return out;
+	const label = [span(color, `${percent}%`), span("muted", ` ${formatTokens(tokens)}/${formatTokens(limit)}`)];
+	if (trigger === undefined) label.push(span("muted", " (auto-compact off)"));
+	return { percent, label };
 }
 
 // ── cache hit rate ──────────────────────────────────────────────────────────
@@ -361,6 +362,10 @@ export interface StatusParts {
 	path: Spans;
 	/** Context bar and cache hit rate. */
 	context: Spans;
+	/** The context figures alone, for a host that draws its own bar. */
+	gauge: ContextGauge | undefined;
+	/** Cache hit rate. */
+	cache: Spans;
 	/** The current model's quota. */
 	quota: Spans;
 	/** The other `modelRoles` providers' quota. */
@@ -408,9 +413,13 @@ export function installStatusline(
 		const model = ctx.models.current();
 		const selector = model ? `${model.provider}/${model.id}` : "";
 		const config = readConfig();
+		const gauge = contextGauge(ctx, selector, config.compaction);
+		const bars = gauge ? [span("muted", `${CONTEXT_ICON} `), ...bar(gauge.percent), span("text", " "), ...gauge.label] : [];
 		show(ctx, {
 			path: [span("statusLinePath", `${FOLDER_ICON} ${shortPath(ctx.cwd)}`)],
-			context: joinSpans([formatContext(ctx, selector, config.compaction), cache], ITEM_SEP),
+			context: joinSpans([bars, cache], ITEM_SEP),
+			gauge,
+			cache,
 			quota: model ? formatQuota(reports, model.provider, model.id) : [],
 			others: formatOtherQuotas(
 				reports,

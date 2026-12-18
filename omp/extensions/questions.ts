@@ -40,7 +40,10 @@ export interface Answer {
 	at: string;
 	/** The revision the user read when they answered. */
 	revision: number;
+	/** The picked option of a single-choice question. */
 	choice?: string;
+	/** The picked options of a multiple-choice question, in the order the question lists them. */
+	choices?: string[];
 	/** The user's typed text, verbatim. */
 	words?: string;
 	/** The session the user answered in, which the message goes to. */
@@ -52,6 +55,8 @@ export interface Question {
 	ticket?: string;
 	question: string;
 	options: Option[];
+	/** The user may pick any number of the options. */
+	multiple?: boolean;
 	context: string;
 	status: Status;
 	revision: number;
@@ -75,6 +80,7 @@ interface Params {
 	ticket?: string;
 	question?: string;
 	options?: Option[];
+	multiple?: boolean;
 	context?: string;
 	change?: string;
 	status?: "answered" | "withdrawn";
@@ -170,8 +176,14 @@ export function lineage(sessions: SessionView): Set<string> {
 /** The line main ends its reply with. */
 export const readyLine = (q: Question) => `${label(q)}: ${q.question.replace(/\s+/g, " ")}`;
 
+/** The picked options, quoted and joined: `"A", "B"`; empty when none. */
+function quotedPicks(a: Answer): string {
+	return (a.choices ?? (a.choice ? [a.choice] : [])).map(label => `"${label}"`).join(", ");
+}
+
 function summary(a: Answer): string {
-	const parts = [a.choice ? `picked "${a.choice}"` : "", a.words ? `wrote "${a.words.replace(/\s+/g, " ")}"` : ""];
+	const picked = quotedPicks(a);
+	const parts = [picked ? `picked ${picked}` : "", a.words ? `wrote "${a.words.replace(/\s+/g, " ")}"` : ""];
 	return `${parts.filter(Boolean).join("; ")}${a.delivered ? "" : " (not delivered yet)"}`;
 }
 
@@ -202,7 +214,7 @@ export function recordAnswer(docsDir: string, q: Question, a: Answer): void {
 	if (end < 0) end = lines.length;
 	// Words keep their line breaks; continuation lines are indented to stay in the list item.
 	const words = a.words ? `; words: "${a.words.replace(/\r?\n/g, `${eol}  `)}"` : "";
-	const entry = `Q${q.number}: ${a.choice ? `"${a.choice}"` : "no pick"}${words}${a.seq > 1 ? " (revised)" : ""}`;
+	const entry = `Q${q.number}: ${quotedPicks(a) || "no pick"}${words}${a.seq > 1 ? " (revised)" : ""}`;
 	const existing: string[] = [];
 	for (const l of lines.slice(start + 1, end)) {
 		if (l.startsWith("  ") && existing.length) existing[existing.length - 1] += `${eol}${l}`;
@@ -330,7 +342,8 @@ function answersHtml(q: Question): string {
 
 /** What the user picked and typed before leaving a form with Esc. */
 export interface Draft {
-	choice?: string;
+	/** Labels of the picked options: at most one unless the question takes several. */
+	picks?: string[];
 	words?: string;
 }
 
@@ -340,9 +353,10 @@ export interface Draft {
  * question lists no options to pick.
  */
 export function answerForm(q: Question, lastRead: number, draft: Draft | undefined, withWords: boolean): string {
+	const type = q.multiple ? "checkbox" : "radio";
 	const radios = q.options.map(
 		(o, i) =>
-			`<label><input type="radio" name="choice" value="opt-${i + 1}"${o.label === draft?.choice ? " checked" : ""}> ${esc(o.label)}${o.recommended ? " (recommended)" : ""}</label>`,
+			`<label><input type="${type}" name="choice" value="opt-${i + 1}"${draft?.picks?.includes(o.label) ? " checked" : ""}> ${esc(o.label)}${o.recommended ? " (recommended)" : ""}</label>`,
 	);
 	return [
 		"<form>",
@@ -350,11 +364,13 @@ export function answerForm(q: Question, lastRead: number, draft: Draft | undefin
 		changesSince(q, lastRead),
 		markdownToHtml(q.context),
 		answersHtml(q),
-		`<fieldset><legend>${esc(label(q))}: your answer</legend>`,
+		`<fieldset><legend>${esc(label(q))}: your answer${q.multiple ? " (pick any)" : ""}</legend>`,
 		...radios,
 		withWords ? `<label>Your words (optional) <textarea name="words">${esc(draft?.words ?? "")}</textarea></label>` : "",
 		"</fieldset>",
-		withWords ? NEW_LINE_HINT : "<p>Pick an option and Submit; a box for your own words comes next.</p>",
+		withWords
+			? NEW_LINE_HINT
+			: `<p>${q.multiple ? "Pick one or more options" : "Pick an option"} and Submit; a box for your own words comes next.</p>`,
 		"<p>Esc closes this form and keeps what you typed for next time. Decline or Cancel, next to Submit, closes it and drops it. None of them stops the main agent.</p>",
 		"</form>",
 	]
@@ -366,11 +382,11 @@ export function answerForm(q: Question, lastRead: number, draft: Draft | undefin
 const NEW_LINE_HINT = "<p>Ctrl+J starts a new line in your words.</p>";
 
 /** The second form: the user's own words for the option they picked. */
-export function wordsForm(q: Question, choice: string, words: string | undefined): string {
+export function wordsForm(q: Question, picks: readonly string[], words: string | undefined): string {
 	return [
 		"<form>",
 		...header(q),
-		`<p>You picked: <strong>${esc(choice)}</strong></p>`,
+		`<p>You picked: ${picks.map(p => `<strong>${esc(p)}</strong>`).join(", ")}</p>`,
 		`<label>Your words (optional) <textarea name="words">${esc(words ?? "")}</textarea></label>`,
 		NEW_LINE_HINT,
 		"<p>Submit sends your answer, with or without words. Esc goes back to the list and keeps your pick and words for next time. Decline or Cancel drops both. None of them stops the main agent.</p>",
@@ -385,7 +401,7 @@ export function viewForm(q: Question): string {
 		"<form>",
 		...header(q),
 		`<p>Status: ${inline(closed)}</p>`,
-		options.length ? `<h3>Options</h3><ul>${options.join("")}</ul>` : "",
+		options.length ? `<h3>Options${q.multiple ? " (pick any)" : ""}</h3><ul>${options.join("")}</ul>` : "",
 		markdownToHtml(q.context),
 		answersHtml(q),
 		`<label><input type="checkbox" name="again" value="yes"> Answer ${esc(label(q))} again</label>`,
@@ -405,7 +421,8 @@ function answerText(q: Question, a: Answer, wasWithdrawn: boolean): string {
 	];
 	if (a.revision !== q.revision) lines.push(`The user answered revision ${a.revision}; the question is now at revision ${q.revision}.`);
 	if (wasWithdrawn) lines.push("This question was withdrawn; the user answered it anyway.");
-	lines.push(a.choice ? `Picked option: "${a.choice}"` : "Picked option: none");
+	const picked = quotedPicks(a);
+	lines.push(`${q.multiple ? "Picked options" : "Picked option"}: ${picked || "none"}`);
 	lines.push(a.words ? `User's words, verbatim to the end of this message:\n${a.words}` : "User's words: none");
 	return lines.join("\n");
 }
@@ -421,13 +438,19 @@ interface FormDraft {
 	notes?: FormNote[];
 }
 
+/**
+ * The picks and words of a submitted form. `choice` holds the checked values: `opt-<n>` for a
+ * listed option, any other text for the form's Other answer, which joins the words.
+ */
 function readReply(q: Question, data: FormData, notes: FormNote[] | undefined): Draft {
-	const raw = typeof data.choice === "string" ? data.choice.trim() : "";
-	const picked = /^opt-(\d+)$/.exec(raw);
+	const raw = (Array.isArray(data.choice) ? data.choice : [data.choice]).filter((v): v is string => typeof v === "string").map(v => v.trim());
+	const indices = new Set(raw.map(v => /^opt-(\d+)$/.exec(v)).filter(m => m !== null).map(m => Number(m[1]) - 1));
+	const picks = q.options.filter((_, i) => indices.has(i)).map(o => o.label);
+	const other = raw.filter(v => v && !/^opt-\d+$/.test(v));
 	const typed = typeof data.words === "string" ? data.words.trim() : "";
 	const noted = (notes ?? []).map(n => `Note on "${n.option ?? "option"}": ${n.text.trim()}`);
-	const words = [picked ? "" : raw, typed, ...noted].filter(Boolean).join("\n\n");
-	return { choice: picked ? q.options[Number(picked[1]) - 1]?.label : undefined, words: words || undefined };
+	const words = [...other, typed, ...noted].filter(Boolean).join("\n\n");
+	return { picks: picks.length ? picks : undefined, words: words || undefined };
 }
 
 /**
@@ -464,7 +487,9 @@ function runTool(file: string, docsDir: string | undefined, p: Params, sessionId
 	const fail = (text: string) => ({ text, error: true as const });
 	if (p.action === "open") {
 		if (!p.question?.trim() || !p.context?.trim()) return fail("open needs question and context.");
-		if ((p.options ?? []).filter(o => o.recommended).length > 1) return fail("Mark at most one option recommended.");
+		if (!p.multiple && (p.options ?? []).filter(o => o.recommended).length > 1) {
+			return fail("Mark at most one option recommended, or set multiple.");
+		}
 		return mutate(file, store => {
 			const number = p.number ?? store.next;
 			if (number < store.next) return fail(`Q${number} is below the next free number Q${store.next}. Numbers never repeat.`);
@@ -474,6 +499,7 @@ function runTool(file: string, docsDir: string | undefined, p: Params, sessionId
 				ticket: p.ticket,
 				question: p.question!.trim(),
 				options: p.options ?? [],
+				...(p.multiple ? { multiple: true } : {}),
 				context: p.context!,
 				status: "open",
 				revision: 1,
@@ -497,7 +523,7 @@ function runTool(file: string, docsDir: string | undefined, p: Params, sessionId
 		if (q.status !== "open") return fail(`${label(q)} is already ${q.status}. Open a new question instead.`);
 		if (p.action === "update") {
 			const fields: string[] = [];
-			for (const field of ["ticket", "question", "options", "context"] as const) {
+			for (const field of ["ticket", "question", "options", "multiple", "context"] as const) {
 				if (p[field] === undefined || JSON.stringify(p[field]) === JSON.stringify(q[field])) continue;
 				(q as unknown as Record<string, unknown>)[field] = p[field];
 				fields.push(field);
@@ -559,7 +585,8 @@ export default function questions(pi: ExtensionAPI): void {
 		// Tern's native interface draws hook statuses without color. Each branch clears the other's
 		// output, since whether omp renders natively can change while it runs.
 		const native = nativeRendering();
-		setSpanWidget(ctx, "questions", native && text ? [[{ t: text, c: "warning" }]] : undefined);
+		const lines = native && text ? [[{ t: text, c: "warning" as const }, { t: "  click to answer", c: "muted" as const }]] : undefined;
+		setSpanWidget(ctx, "questions", lines, () => void openQuestions("", ctx));
 		ctx.ui.setStatus("questions", native ? undefined : text && ctx.ui.theme.fg("warning", text));
 	};
 
@@ -589,7 +616,7 @@ export default function questions(pi: ExtensionAPI): void {
 		approval: "write",
 		description: [
 			"Numbered decision questions to the user (Q<n>), kept outside the chat. The user reads and answers them with /questions or Alt+Q, which show only this session's questions; each answer arrives as a message that starts \"Answer to Q<n>\".",
-			"- open: question (the 1-2 lines you would write in chat), context (markdown: what the question is, why you ask, what it blocks, the reasoning behind the recommendation), options (short labels, at most one recommended), optional ticket. Returns the number and the line to end your reply with. Pass number only to record a number used outside this tool.",
+			"- open: question (the 1-2 lines you would write in chat), context (markdown: what the question is, why you ask, what it blocks, the reasoning behind the recommendation), options (short labels, at most one recommended), optional ticket. Set multiple when the user may pick several options; then mark any number recommended. Returns the number and the line to end your reply with. Pass number only to record a number used outside this tool.",
 			"- update: number, the fields that changed, and change (what changed and why). Keeps the number; the user sees it as changed.",
 			"- close: number and status withdrawn (change = the reason), or status answered with answer = the user's exact words when they answered outside /questions.",
 			"- list: the next number, this session's open questions (one line each, as you would end a reply with), and its recent answers, each marked when it has not reached you yet. Run it at session start to pick up an answer that never arrived.",
@@ -603,6 +630,7 @@ export default function questions(pi: ExtensionAPI): void {
 				.array(z.object({ label: z.string(), recommended: z.boolean().optional() }))
 				.optional()
 				.describe("Answer options; mark the recommended one"),
+			multiple: z.boolean().optional().describe("The user may pick several options, as checkboxes"),
 			context: z.string().optional().describe("Markdown: what, why, what it blocks, reasoning for the recommendation"),
 			change: z.string().optional().describe("update: what changed and why; close withdrawn: the reason"),
 			status: z.enum(["answered", "withdrawn"]).optional().describe("close only"),
@@ -670,7 +698,7 @@ export default function questions(pi: ExtensionAPI): void {
 	};
 
 	const keep = (number: number, draft: Draft) => {
-		if (draft.choice || draft.words) drafts.set(number, draft);
+		if (draft.picks || draft.words) drafts.set(number, draft);
 	};
 
 	const answer = async (ctx: ExtensionContext, number: number, again: boolean) => {
@@ -684,22 +712,22 @@ export default function questions(pi: ExtensionAPI): void {
 		const draft = drafts.get(number);
 		drafts.delete(number);
 		const withWords = !!draft?.words || shown.q.options.length === 0;
-		const picked = shown.q.options.findIndex(o => o.label === draft?.choice);
+		const opened = shown.q.options.flatMap((o, i) => (draft?.picks?.includes(o.label) ? [`opt-${i + 1}`] : []));
 		const first = await askForm(ctx, answerForm(shown.q, shown.lastRead, draft, withWords), {
-			...(picked >= 0 ? { choice: `opt-${picked + 1}` } : {}),
+			...(opened.length ? { choice: shown.q.multiple ? opened : opened[0] } : {}),
 			...(withWords ? { words: draft?.words ?? "" } : {}),
 		});
 		if (!first) return;
-		let { choice, words } = readReply(shown.q, first.data, first.notes);
-		if (first.escaped) return keep(number, { choice, words });
-		if (choice && !withWords) {
+		let { picks, words } = readReply(shown.q, first.data, first.notes);
+		if (first.escaped) return keep(number, { picks, words });
+		if (picks && !withWords) {
 			// Notes from the first form start the words, so the user sees them before sending.
-			const second = await askForm(ctx, wordsForm(shown.q, choice, words), { words: words ?? "" });
+			const second = await askForm(ctx, wordsForm(shown.q, picks, words), { words: words ?? "" });
 			if (!second) return;
 			words = typeof second.data.words === "string" && second.data.words.trim() ? second.data.words.trim() : undefined;
-			if (second.escaped) return keep(number, { choice, words });
+			if (second.escaped) return keep(number, { picks, words });
 		}
-		if (!choice && !words) {
+		if (!picks && !words) {
 			ctx.ui.notify(`No answer given. ${label(shown.q)} stays ${shown.q.status}.`, "info");
 			return;
 		}
@@ -708,14 +736,22 @@ export default function questions(pi: ExtensionAPI): void {
 			const { value: send } = await closeOnEsc(ctx, signal =>
 				ctx.ui.confirm(title, "Main withdrew this question while you read it. Send your answer anyway?", { signal }),
 			);
-			if (!send) return keep(number, { choice, words });
+			if (!send) return keep(number, { picks, words });
 		}
 		const sent = mutate(file, store => {
 			const q = find(store, number)!;
 			if (!again && q.status === "answered") return undefined;
 			const at = new Date().toISOString();
 			const sessionId = ctx.sessionManager.getSessionId();
-			const a: Answer = { seq: q.answers.length + 1, at, revision: shown.q.revision, choice, words, sessionId, delivered: false };
+			const a: Answer = {
+				seq: q.answers.length + 1,
+				at,
+				revision: shown.q.revision,
+				...(shown.q.multiple ? { choices: picks } : { choice: picks?.[0] }),
+				words,
+				sessionId,
+				delivered: false,
+			};
 			const message = answerText(q, a, q.status === "withdrawn");
 			q.answers.push(a);
 			q.status = "answered";

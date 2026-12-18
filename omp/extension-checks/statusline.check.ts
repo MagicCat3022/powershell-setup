@@ -105,12 +105,15 @@ await tick(poll?.ms ?? -1);
 check("a report another session wrote shows after the poll", status.endsWith("5h 50% · 7d 40%"), status);
 
 // Tern's native interface: both extensions load, as omp loads every file in extensions/.
-type Node = { type: string; props: { spans?: { t: string; s?: string }[]; children?: Node[] } };
+type Span = { t: string; s?: string };
+type Node = { type: string; props: { spans?: Span[]; children?: Node[]; value?: number; tone?: string; label?: Span[] } };
 const tern = { statuses: [] as string[], widget: undefined as Node | undefined };
 const ternHandlers: Record<string, ((event: unknown, ctx: unknown) => void)[]> = {};
 const ternTimers: { fn: () => void; ms: number }[] = [];
 const ternCtx = {
 	...ctx,
+	// No compaction settings: omp compacts at the window less a 15% reserve, 318,750 of 375,000 tokens.
+	getContextUsage: () => ({ tokens: 159_375, contextWindow: 375_000 }),
 	models: { current: () => ({ provider: "anthropic", id: "claude-opus-5-5" }) },
 	modelRegistry: { authStorage: { usage: { reports: async () => [report("anthropic", 0.12, 0.02), report("openai-codex", 0.27, 0.58), report("opencode-go", 0, 0)] } }, getProviderBaseUrl: () => undefined },
 	setInterval: (fn: () => void, ms: number) => ternTimers.push({ fn, ms }),
@@ -130,12 +133,19 @@ for (const h of ternHandlers.session_start) h({}, ternCtx);
 await settle();
 for (const t of ternTimers) t.fn();
 await settle();
-const rows = (tern.widget?.props.children ?? []).map(row => row.props.spans ?? []);
+const topRows = tern.widget?.props.children ?? [];
+const rows = topRows.map(row => (row.type === "row" ? (row.props.children ?? []).flatMap(n => n.props.spans ?? []) : (row.props.spans ?? [])));
 const rowText = rows.map(spans => stripped(spans.map(s => s.t).join("")));
+const bar = (topRows[0]?.props.children ?? []).find(n => n.type === "progress");
 check(
 	"Tern: quota shows in the widget, the other providers on its second row, and no hook status",
 	tern.statuses.length === 0 && rowText[0]?.endsWith("5h 88% · 7d 98%") && rowText[1] === "codex 5h 73% · 7d 42% │ go 5h 100% · 7d 100%",
 	JSON.stringify({ statuses: tern.statuses, rowText }),
+);
+check(
+	"Tern: context shows as a progress bar at its share of the compaction point, with its figures",
+	bar?.props.value === 0.5 && bar.props.tone === "success" && stripped((bar.props.label ?? []).map(s => s.t).join("")) === "50% 159k/319k",
+	JSON.stringify(bar),
 );
 check(
 	"Tern: percentages carry Tern's color tokens",

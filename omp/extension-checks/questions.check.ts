@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { setTimeout as tick } from "node:timers/promises";
 import "./stub-pi-tui.ts";
 import { setNative } from "./stubs/pi-tui.ts";
 
@@ -133,6 +134,8 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 		status: undefined as string | undefined,
 		/** The spans of the questions widget Tern's native interface shows. */
 		widget: undefined as { t: string; s?: string }[] | undefined,
+		/** A click on that widget. */
+		clickWidget: undefined as (() => void) | undefined,
 		/** Esc presses a terminal input listener took. */
 		swallowed: 0,
 		/** Esc presses no listener took; omp hands those to the composer, which stops main's turn. */
@@ -189,8 +192,13 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 			setStatus: (_key: string, value: string | undefined) => {
 				shown.status = value;
 			},
-			setWidget: (_key: string, content: (() => { props: { children: { props: { spans: { t: string; s?: string }[] } }[] } }) | undefined) => {
-				shown.widget = content?.().props.children[0]?.props.spans;
+			setWidget: (
+				_key: string,
+				content: (() => { props: { children: { props: { spans: { t: string; s?: string }[] } }[]; onAction?: () => void } }) | undefined,
+			) => {
+				const node = content?.();
+				shown.widget = node?.props.children[0]?.props.spans;
+				shown.clickWidget = node?.props.onAction;
 			},
 			onTerminalInput: (listener: InputListener) => {
 				listeners.push(listener);
@@ -266,9 +274,13 @@ try {
 	setNative(false);
 	check(
 		"in Tern the count shows as a warning-colored widget, and the hook status clears",
-		inTern.shown.status === undefined && JSON.stringify(inTern.shown.widget) === JSON.stringify([{ t: "Questions: 2 open", s: "warning" }]),
+		inTern.shown.status === undefined && inTern.shown.widget?.[0]?.t === "Questions: 2 open" && inTern.shown.widget?.[0]?.s === "warning",
 		inTern.shown,
 	);
+	inTern.selects.push(pick(CLOSE));
+	inTern.shown.clickWidget?.();
+	await tick(0);
+	check("a click on the widget opens the /questions list", inTern.shown.lists.length === 1, inTern.shown.lists);
 
 	// ── leaving /questions ───────────────────────────────────────────────
 	// Runs /questions and returns the error it threw, or "", so a throw fails the check that runs it.
@@ -559,6 +571,18 @@ try {
 	if (m.sent[0]) moved.branch.push(delivered(m.sent[0]));
 	await m.emit("agent_end", moved.ctx);
 	check("an answer sent before the session id moved is marked delivered from the new id's history", question(50).answers[0]?.delivered === true, question(50).answers);
+
+	// ── multiple choice ──────────────────────────────────────────────────
+	const mc = instance();
+	const days = [{ label: "Mon" }, { label: "Tue", recommended: true }, { label: "Wed", recommended: true }];
+	const openedDays = text(await mc.tool({ action: "open", question: "Which days?", context: "c", options: days, multiple: true }, main.ctx));
+	const daysQ = /^Opened (Q\d+)/.exec(openedDays)?.[1] ?? "none";
+	const picking = session();
+	picking.selects.push(pick(daysQ));
+	picking.forms.push({ choice: ["opt-1", "opt-3"] }, {});
+	await mc.command("", picking.ctx);
+	check("a multiple-choice question offers its options as checkboxes", (picking.shown.forms[0] ?? "").includes('type="checkbox" name="choice" value="opt-3"'), picking.shown.forms[0]);
+	check("a multiple-choice answer names every picked option", mc.sent[0]?.content.includes('Picked options: "Mon", "Wed"') === true, mc.sent);
 } finally {
 	fs.rmSync(dir, { recursive: true, force: true });
 }
