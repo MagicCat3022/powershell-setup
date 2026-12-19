@@ -372,7 +372,7 @@ export function answerForm(q: Question, lastRead: number, draft: Draft | undefin
 		withWords
 			? NEW_LINE_HINT
 			: `<p>${q.multiple ? "Pick one or more options" : "Pick an option"} and Submit; a box for your own words comes next.</p>`,
-		"<p>Esc closes this form and keeps what you typed for next time. Decline or Cancel, next to Submit, closes it and drops it. None of them stops the main agent.</p>",
+		"<p>Esc or Cancel closes this form and keeps your answer for next time; Cancel keeps it as the form opened. Neither stops the main agent.</p>",
 		"</form>",
 	]
 		.filter(Boolean)
@@ -392,7 +392,7 @@ export function wordsForm(q: Question, picks: readonly string[], words: string |
 			: "<p>You answered under <strong>Other</strong>. Check your words before sending.</p>",
 		`<label>Your words${picks.length ? " (optional)" : ""} <textarea name="words">${esc(words ?? "")}</textarea></label>`,
 		NEW_LINE_HINT,
-		"<p>Submit sends your answer. Esc goes back to the options and keeps your words. Decline or Cancel drops both. None of them stops the main agent.</p>",
+		"<p>Submit sends your answer. Esc or Cancel goes back to the options; Esc keeps the words you typed here, Cancel the words this box opened with. Neither stops the main agent.</p>",
 		"</form>",
 	].join("\n");
 }
@@ -408,7 +408,7 @@ export function viewForm(q: Question): string {
 		markdownToHtml(q.context),
 		answersHtml(q),
 		`<label><input type="checkbox" name="again" value="yes"> Answer ${esc(label(q))} again</label>`,
-		"<p>Esc, Decline, or Cancel goes back to the list.</p>",
+		"<p>Esc or Cancel goes back to the list.</p>",
 		"</form>",
 	]
 		.filter(Boolean)
@@ -708,26 +708,23 @@ export default function questions(pi: ExtensionAPI): void {
 	};
 
 	/**
-	 * Shows one answer form. Submit gives its data, Esc gives the data at that moment, and Decline or
-	 * Cancel give nothing. On Esc omp's `onAbandon` reports only the fields that differ from the
-	 * form's opening values, and is not called when none does, so `opened` supplies the rest.
+	 * Shows one answer form. Submit gives its data; Esc and Cancel both leave it (`escaped`). Esc gives
+	 * the data at that moment: omp's `onAbandon` reports only the fields that differ from the form's
+	 * opening values, and is not called when none does, so `opened` supplies the rest. Cancel reports
+	 * no values, so it gives the opening ones.
 	 */
-	const askForm = async (
-		ctx: ExtensionContext,
-		html: string,
-		opened: FormData,
-	): Promise<{ escaped: boolean; data: FormData; notes?: FormNote[] } | undefined> => {
+	const askForm = async (ctx: ExtensionContext, html: string, opened: FormData): Promise<{ escaped: boolean; data: FormData; notes?: FormNote[] }> => {
 		let left: FormDraft | undefined;
-		const { value: reply, escaped } = await closeOnEsc(ctx, signal =>
-			ctx.ui.declinableFormDialog!(html, {
+		const { value: reply } = await closeOnEsc(ctx, signal =>
+			ctx.ui.formDialog!(html, {
 				signal,
 				onAbandon: (draft: FormDraft) => {
 					left = draft;
 				},
 			}),
 		);
-		if (reply && typeof reply !== "string") return { escaped: false, data: reply.data as FormData, notes: reply.notes as FormNote[] | undefined };
-		return escaped ? { escaped, data: { ...opened, ...left?.data }, notes: left?.notes } : undefined;
+		if (reply) return { escaped: false, data: reply.data as FormData, notes: reply.notes as FormNote[] | undefined };
+		return { escaped: true, data: { ...opened, ...left?.data }, notes: left?.notes };
 	};
 
 	const keep = (number: number, draft: Draft) => {
@@ -755,13 +752,11 @@ export default function questions(pi: ExtensionAPI): void {
 				...(opened.length ? { choice: shown.q.multiple ? opened : opened[0] } : {}),
 				...(withWords ? { words: draft?.words ?? "" } : {}),
 			});
-			if (!first) return;
 			({ picks, words } = readReply(shown.q, first.data, first.notes));
 			if (first.escaped) return keep(number, { picks, words: words ?? carried });
 			if (withWords || (!picks && !words)) break;
 			// An Other answer and notes from the first form start the words, so the user sees them before sending.
 			const second = await askForm(ctx, wordsForm(shown.q, picks ?? [], words ?? carried), { words: words ?? carried ?? "" });
-			if (!second) return;
 			words = typeof second.data.words === "string" && second.data.words.trim() ? second.data.words.trim() : undefined;
 			if (!second.escaped) break;
 			draft = { picks };
@@ -813,8 +808,8 @@ export default function questions(pi: ExtensionAPI): void {
 
 	const view = async (ctx: ExtensionContext, number: number) => {
 		const q = find(load(file), number)!;
-		const { value: reply } = await closeOnEsc(ctx, signal => ctx.ui.declinableFormDialog!(viewForm(q), { signal }));
-		if (reply && typeof reply !== "string" && reply.data.again === "yes") await answer(ctx, number, true);
+		const { value: reply } = await closeOnEsc(ctx, signal => ctx.ui.formDialog!(viewForm(q), { signal }));
+		if (reply?.data.again === "yes") await answer(ctx, number, true);
 	};
 
 	const browseClosed = async (ctx: ExtensionContext) => {
@@ -826,7 +821,7 @@ export default function questions(pi: ExtensionAPI): void {
 	};
 
 	const openQuestions = async (args: string, ctx: ExtensionContext) => {
-		if (!ctx.ui.declinableFormDialog) {
+		if (!ctx.ui.formDialog) {
 			ctx.ui.notify("/questions needs the interactive UI.", "warning");
 			return;
 		}

@@ -95,7 +95,7 @@ const ctx = {
 	},
 	ui: {
 		select: async () => undefined,
-		declinableFormDialog: async () => ({ data: forms.shift() ?? {} }),
+		formDialog: async () => ({ data: forms.shift() ?? {} }),
 		confirm: async () => true,
 		notify() {},
 		setStatus() {},

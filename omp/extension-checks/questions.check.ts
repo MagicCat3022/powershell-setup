@@ -100,8 +100,8 @@ class EscAfter {
 		this.typed = typed;
 	}
 }
-/** Form data submits; "cancel" and "decline" press those buttons, as does an empty step. */
-type FormStep = Record<string, unknown> | "cancel" | "decline" | EscAfter | undefined;
+/** Form data submits; "cancel" presses Cancel, as does an empty step. */
+type FormStep = Record<string, unknown> | "cancel" | EscAfter | undefined;
 type InputListener = (data: string) => { consume?: boolean } | undefined;
 interface DialogOptions {
 	signal?: AbortSignal;
@@ -174,7 +174,7 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 			},
 			// Submit returns the form's values, the opening ones included. On Esc, omp passes onAbandon only
 			// the values that differ from the opening ones, and does not call it when none does.
-			declinableFormDialog: async (html: string, dialog?: DialogOptions) => {
+			formDialog: async (html: string, dialog?: DialogOptions) => {
 				shown.forms.push(html);
 				const step = forms.shift();
 				const start = opening(html);
@@ -183,9 +183,9 @@ function session(opts: { kind?: "main" | "sub"; id?: string; parent?: string; cw
 					if (!dialog?.signal?.aborted) shown.stuck++;
 					const changed = Object.entries(controls(html, step.typed)).filter(([name, value]) => value !== start[name]);
 					if (dialog?.signal?.aborted && changed.length) dialog.onAbandon?.({ data: Object.fromEntries(changed) });
-					return "cancel";
+					return undefined;
 				}
-				return typeof step === "string" || step === undefined ? (step ?? "cancel") : { data: { ...start, ...controls(html, step) } };
+				return step === "cancel" || step === undefined ? undefined : { data: { ...start, ...controls(html, step) } };
 			},
 			confirm: async () => true,
 			notify: (message: string) => shown.notes.push(message),
@@ -320,8 +320,8 @@ try {
 	);
 	check("Esc on the options then goes back to the list", escForm.shown.lists.length === 2, escForm.shown.lists);
 	check(
-		"both forms name Esc, Decline, and Cancel as their ways out",
-		/Esc closes this form.*Decline or Cancel, next to Submit/.test(firstForm) && /Esc goes back to the options.*Decline or Cancel drops both/.test(wordsBox),
+		"both forms name Esc and Cancel as their ways out, and neither offers Decline",
+		/Esc or Cancel closes this form/.test(firstForm) && /Esc or Cancel goes back to the options/.test(wordsBox) && !/Decline/.test(firstForm + wordsBox),
 		escForm.shown.forms,
 	);
 	check("no Esc listener stays after /questions closes", [closing, escList, escForm].every(s => s.listeners.length === 0));
@@ -336,10 +336,10 @@ try {
 	);
 	const reopenAgain = session();
 	reopenAgain.selects.push(pick("Q42"));
-	reopenAgain.forms.push("decline");
+	reopenAgain.forms.push("cancel");
 	await leave(reopenAgain);
 	check(
-		"Esc on a reopened form without changes keeps the draft",
+		"the draft survives a Cancel, as it does an Esc",
 		(reopenAgain.shown.forms[0] ?? "").includes('value="opt-2" checked') && (reopenAgain.shown.forms[0] ?? "").includes('<textarea name="words">half typed</textarea>'),
 		reopenAgain.shown.forms[0],
 	);
@@ -347,8 +347,11 @@ try {
 	declined.selects.push(pick("Q42"));
 	declined.forms.push("cancel");
 	const declinedError = await leave(declined);
-	check("Decline drops the draft", !(declined.shown.forms[0] ?? "checked").includes("checked") && !(declined.shown.forms[0] ?? "<textarea").includes("<textarea"), declined.shown.forms[0]);
-	check("Cancel and Decline send nothing and keep the question open", !declinedError && b.sent.length === 0 && question(42).status === "open", declinedError || b.sent);
+	check(
+		"Cancel sends nothing, keeps the question open, and keeps the draft",
+		!declinedError && b.sent.length === 0 && question(42).status === "open" && (declined.shown.forms[0] ?? "").includes('value="opt-2" checked'),
+		declinedError || b.sent,
+	);
 	const presses = ["\x1b", "\x1b[27u", "\x1b[27;1u", "\x1b[27;1:1u", "\x1b[27;1:2u", "\x1b[27;65u", "\x1b[27::27;129u"];
 	check("a plain Esc press is recognized in each terminal encoding", presses.every(raw => escapeKey(raw) === "press"), presses.map(escapeKey));
 	check("an Esc release is told apart from a press", escapeKey("\x1b[27;1:3u") === "release" && escapeKey("\x1b[27;65:3u") === "release");
@@ -373,9 +376,9 @@ try {
 	answering.forms.push({ choice: "opt-3" }, { words: "yes, but only\nuntil Friday" });
 	await b.command("", answering.ctx);
 	check(
-		"Cancel on the words box sends nothing and drops the pick",
-		wordsCancel.shown.forms.length === 2 && sentAfterCancel === 0 && !(answering.shown.forms[0] ?? "checked").includes("checked"),
-		{ forms: wordsCancel.shown.forms.length, sentAfterCancel, next: answering.shown.forms[0] },
+		"Cancel on the words box goes back to the options with the pick checked, and sends nothing",
+		wordsCancel.shown.forms.length === 3 && (wordsCancel.shown.forms[2] ?? "").includes('value="opt-1" checked') && sentAfterCancel === 0,
+		{ forms: wordsCancel.shown.forms, sentAfterCancel },
 	);
 	const sent = b.sent[0];
 	check("one answer sends one message", b.sent.length === 1, b.sent);
@@ -431,7 +434,7 @@ try {
 	const elsewhere = session({ id: "s1-fork", parent: "s1" });
 	elsewhere.selects.push(pick("Q43"));
 	elsewhere.forms.push({ words: "from the other session" });
-	slow.ctx.ui.declinableFormDialog = async () => {
+	slow.ctx.ui.formDialog = async () => {
 		await g.command("", elsewhere.ctx);
 		return { data: { words: "late" } };
 	};
