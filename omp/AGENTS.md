@@ -16,10 +16,13 @@ These rules add to "Number decision questions" in the imported file.
   weigh a late note against the work already done. When the tool is not loaded, ask in chat and
   give the full context there.
 - **Answers.** An answer from `/questions` arrives as a message that starts `Answer to Q<n>`,
-  with the picked option and the user's words verbatim. Quote those words when you record the
-  answer. When the user answers in chat instead, close the question with status `answered` and
-  the user's exact words. At session start, call the tool with action `list`. Treat an answer
-  marked `(not delivered yet)` as the user's answer and quote its words.
+  with the picked option and the user's words verbatim. That answer already closes the question:
+  never call `close` on it. Quote the user's words in your reply. When the user answers in chat
+  instead, close the question with status `answered` and the user's exact words. At session
+  start, call the tool with action `list`. Treat an answer marked `(not delivered yet)` as the
+  user's answer and quote its words.
+- **New numbers.** Call `open` without `number`; the tool picks the next free one. Pass `number`
+  only to record a number already used in chat outside the tool.
 - **Changes.** When a question changes before the user answers, call `update` with a one-line
   `change` note; the number stays. When a question no longer applies, close it with status
   `withdrawn` and the reason.
@@ -32,3 +35,13 @@ These rules add to "Number decision questions" in the imported file.
   sequence.
 - **Main session only.** Subagents cannot use the tool. A subagent puts its question to its
   parent, and the main session opens it.
+
+## Unattended runs
+
+These rules apply while the user is away and has asked for work to be done by a set time. They
+add to "Question the plan" and "Number decision questions" in the imported file.
+
+- **Reversible choices: act and record.** Take the recommended option, record it as a `Q<n>`
+  with the choice and the reason, and go on. The user reviews the list on return.
+- **Wait for the user** on a new requirement for players or users, a code path that ships with no
+  test, a publish or push, and any loss of data. Work on other items while the question waits.
