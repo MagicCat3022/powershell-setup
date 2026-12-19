@@ -561,7 +561,8 @@ function runTool(file: string, docsDir: string | undefined, p: Params, sessionId
 const TOAST_BODY = "Answer with Alt+Q, or click the questions count under the composer.";
 
 // Windows PowerShell 5.1, as PowerShell 7 has no WinRT types. The toast uses PowerShell's app id,
-// which Windows registers; the text comes through the environment, never into the script.
+// which Windows registers; the text comes through the environment, never into the script. A
+// detached PowerShell has no console, and its toast fails silently with exit code 0.
 const TOAST_SCRIPT = [
 	"[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null",
 	"$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)",
@@ -576,7 +577,6 @@ function showToast(title: string, body: string): void {
 		env: { ...process.env, OMP_TOAST_TITLE: title, OMP_TOAST_BODY: body },
 		stdio: "ignore",
 		windowsHide: true,
-		detached: true,
 	});
 	child.unref();
 }
