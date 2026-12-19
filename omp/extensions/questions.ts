@@ -420,6 +420,7 @@ function answerText(q: Question, a: Answer, wasWithdrawn: boolean): string {
 		a.seq > 1
 			? `Revised answer to ${label(q)} from /questions (answer ${a.seq}; it replaces the earlier one).`
 			: `Answer to ${label(q)} from /questions.`,
+		`${label(q)} is closed as answered and the answer is recorded; do not call close on it.`,
 		`Question: ${q.question}`,
 	];
 	if (a.revision !== q.revision) lines.push(`The user answered revision ${a.revision}; the question is now at revision ${q.revision}.`);
@@ -641,7 +642,7 @@ export default function questions(pi: ExtensionAPI): void {
 		loadMode: "essential",
 		approval: "write",
 		description: [
-			"Numbered decision questions to the user (Q<n>), kept outside the chat. The user reads and answers them with /questions or Alt+Q, which show only this session's questions; each answer arrives as a message that starts \"Answer to Q<n>\".",
+			"Numbered decision questions to the user (Q<n>), kept outside the chat. The user reads and answers them with /questions or Alt+Q, which show only this session's questions; each answer arrives as a message that starts \"Answer to Q<n>\" and already closes that question.",
 			"- open: question (the 1-2 lines you would write in chat), context (markdown: what the question is, why you ask, what it blocks, the reasoning behind the recommendation), options (short labels, at most one recommended), optional ticket. Set multiple when the user may pick several options; then mark any number recommended. Returns the number and the line to end your reply with. Pass number only to record a number used outside this tool.",
 			"- update: number, the fields that changed, and change (what changed and why). Keeps the number; the user sees it as changed.",
 			"- close: number and status withdrawn (change = the reason), or status answered with answer = the user's exact words when they answered outside /questions.",

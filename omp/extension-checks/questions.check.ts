@@ -383,8 +383,8 @@ try {
 	const sent = b.sent[0];
 	check("one answer sends one message", b.sent.length === 1, b.sent);
 	check(
-		"the message holds Q<n>, the short question, the option, and the exact words",
-		!!sent?.content.startsWith("Answer to Q41 (ABC-1) from /questions.") &&
+		"the message holds Q<n>, says it is closed, and holds the short question, the option, and the exact words",
+		!!sent?.content.startsWith("Answer to Q41 (ABC-1) from /questions.\nQ41 (ABC-1) is closed as answered and the answer is recorded; do not call close on it.\n") &&
 			sent.content.includes("\nQuestion: Keep the archive job?\n") &&
 			sent.content.includes('Picked option: "Pause a week"') &&
 			sent.content.endsWith("verbatim to the end of this message:\nyes, but only\nuntil Friday"),
