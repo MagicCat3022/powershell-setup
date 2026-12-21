@@ -132,6 +132,7 @@ disabledExtensions:
   - slash-command:codex:transfer
 update:
   auto: true
+personality: none
 display:
   cacheMissMarker: true
   usage:

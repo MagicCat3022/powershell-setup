@@ -36,6 +36,13 @@ These rules add to "Number decision questions" in the imported file.
 - **Main session only.** Subagents cannot use the tool. A subagent puts its question to its
   parent, and the main session opens it.
 
+## Claims from other agents
+
+- **Check a claim before you act on it.** An advisor note, a verifier finding, or a subagent's
+  report can be wrong or stale. Compare it with the code, the docs, or a command's output, and act
+  on what holds up. When a claim is wrong, give the evidence in one line and go on with the task.
+  In a `verify-loop` run, mark the finding `disputed` and stop, as that skill says.
+
 ## Unattended runs
 
 These rules apply while the user is away and has asked for work to be done by a set time. They
