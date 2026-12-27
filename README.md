@@ -1,8 +1,8 @@
 # powershell-setup
 
-Portable PowerShell 7 environment: starship prompt, patched posh-git completion,
-and PSReadLine history predictions. Clone, run `install.ps1`, open a new
-terminal.
+A Windows setup in parts: PowerShell, Claude Code, Oh My Pi, Tern, desktop
+widgets, taskbar, and window keys. Clone it, run `install.ps1`, and pick the
+parts you want.
 
 ## Install on a new machine
 
@@ -17,9 +17,59 @@ on first use — no SSH key or `ssh-agent` needed. The install path above is onl
 convention; `install.ps1` resolves its own location, so the repo works from
 anywhere you clone it.
 
-`install.ps1` is idempotent — re-run it after every `git pull`.
+`install.ps1` lists the parts and asks which ones to install. To skip the
+question, name them:
 
-## Prerequisites
+```powershell
+.\install.ps1 -Part PowerShell, Taskbar, Tern
+.\install.ps1 -List
+```
+
+Every part is idempotent — re-run it after a `git pull`. A file that a part
+would overwrite with different content is backed up first.
+
+## Parts
+
+These work on any Windows 11 PC. None of them picks an AI model for you.
+
+| Part | What you get | What it needs or changes |
+|---|---|---|
+| `PowerShell` | starship prompt, git completion, history predictions, a Nerd Font | adds one block to `$PROFILE` |
+| `Claude` | the Claude Code skills and agents, and the MCP servers in `claude/external.json` | Claude Code. Keeps your `CLAUDE.md`, `settings.json`, and memories |
+| `Omp` | Oh My Pi, its extensions, agents, and theme | keeps your `config.yml` and `AGENTS.md`. Some extensions need the settings under "Oh My Pi" |
+| `Tern` | Tern settings, theme, and plugins | [Tern](https://stencil.so/tern). Replaces your Tern `settings.json`. The fonts it names, Ioskeley Mono Term and Geist, are not included |
+| `Taskbar` | media player, window marks and counts, preview reorder, Win+D per monitor, folder sizes, window animations | installs Windhawk and Everything. Sign out to start it |
+| `WindowKeys` | Win-key window control and nine workspaces | installs Komorebi, whkd, PowerToys, and Python. Turns FancyZones off |
+
+### Parts that depend on your setup
+
+These hold choices, accounts, or hardware of the author. They install anywhere,
+but expect to change something.
+
+| Part | What depends on you |
+|---|---|
+| `Widgets` | **Weather** needs your `Latitude` and `Longitude` in `Documents\Rainmeter\Skins\BigSur\@Resources\Global.inc`. **Agents** shows Tern panes, so it needs Tern. **Pull requests** needs the GitHub CLI, signed in with `gh auth login`. |
+| `GlassFolders` | The folders have the author's names, such as Dev and Strategy, and start empty. Put your shortcuts in `Documents\Desktop Folders\<name>`. |
+| `WindowsLook` | Personal taste: dark mode, no transparency, a left-aligned taskbar, and **no icons on the desktop**. |
+| `ClaudeSettings` | The `Claude` part, plus the author's global rules, permission settings, plugins, and feedback memories. Read `claude/CLAUDE.md` and `claude/settings.json` first. |
+| `OmpSettings` | The `Omp` part, plus the author's `config.yml` and `AGENTS.md`. Read both first. |
+
+Some features inside other parts depend on hardware or on a second part:
+
+- **Headset battery in the clock** (`Taskbar`): made for the Razer BlackShark V2
+  HyperSpeed. It needs Razer Synapse and the `Widgets` part, and is left out
+  without them.
+- **Win+/ for the hotkey table, and Ctrl+Win+Down and Up** (`WindowKeys`): the
+  `Widgets` part runs these three. The other keys work without it.
+- **Workspaces 6 to 9** (`WindowKeys`): these are on the second monitor.
+- **Widget positions**: made for a 1920x1080 main screen. Install shifts them to
+  fit yours. A screen much smaller than that needs some dragging.
+- **Riot games**: Windhawk loads only into the programs in
+  `desktop/windhawk/engine.ini`, to stay away from Vanguard. Komorebi is not
+  tested with Vanguard, so run `Stop Komorebi` in `Documents\Komorebi setup`
+  before you play.
+
+## PowerShell prerequisites
 
 Two are **bootstrap** requirements the script cannot install for you, for
 circular reasons — you are already running PowerShell, and git is how you got
@@ -30,8 +80,8 @@ this repo:
 | PowerShell 7+ | `winget install Microsoft.PowerShell` |
 | git | `winget install Git.Git` |
 
-Everything else `install.ps1` installs itself if missing, all per-user, with
-**no administrator rights required**:
+The `PowerShell` part installs everything else itself if missing, all per-user,
+with **no administrator rights required**:
 
 | | how | why |
 |---|---|---|
@@ -40,7 +90,7 @@ Everything else `install.ps1` installs itself if missing, all per-user, with
 | `DroidSansM Nerd Font Mono` | Nerd Fonts GitHub release | the prompt's git/language icons render as tofu boxes without it |
 | Windows Terminal font | patches `settings.json` | installing the font achieves nothing visible until something selects it |
 
-Pass `-SkipPrereqs` to only link the module and wire `$PROFILE`; missing
+Run `install-powershell.ps1 -SkipPrereqs` to only link the module and wire `$PROFILE`; missing
 prerequisites are still reported.
 
 ### Why the font doesn't come from winget
@@ -56,7 +106,7 @@ Windows and Windows Terminal call the font.
 To use a different font, pass **both** parameters — they have to agree:
 
 ```powershell
-.\install.ps1 -NerdFont JetBrainsMono -NerdFontFamily 'JetBrainsMono Nerd Font Mono'
+.\install-powershell.ps1 -NerdFont JetBrainsMono -NerdFontFamily 'JetBrainsMono Nerd Font Mono'
 ```
 
 ### Windows Terminal font caveat
@@ -71,7 +121,8 @@ alongside itself before any edit.
 ## Layout
 
 ```
-install.ps1              wires the repo into the current machine
+install.ps1              the menu: asks which parts to install, and runs them
+install-powershell.ps1   wires the repo into the machine's PowerShell
 profile/profile.ps1      the portable profile, dot-sourced from $PROFILE
 starship/starship.toml   prompt config (loaded via $env:STARSHIP_CONFIG)
 modules/posh-git/1.1.0/  posh-git 1.1.0 with local patches
@@ -79,6 +130,9 @@ install-claude.ps1       installs or exports the Claude Code setup
 claude/                  the Claude Code setup (see "Claude Code" below)
 install-omp.ps1          installs or exports the Oh My Pi setup
 omp/                     the Oh My Pi setup (see "Oh My Pi" below)
+install-desktop.ps1      installs or exports the desktop parts and Tern
+desktop/                 widgets, taskbar, and window keys (see "Desktop" below)
+tern/                    Tern settings, theme, and plugins
 ```
 
 Machine-specific settings deliberately stay **out** of this repo and remain in
@@ -188,7 +242,7 @@ To move to a new upstream release:
 3. Re-apply the patch: `git cherry-pick e591b69`, or port the `LOCAL EDIT`
    blocks by hand if upstream has moved the surrounding code far enough that
    the cherry-pick conflicts.
-4. Re-run `install.ps1` on each machine (it is idempotent), then confirm
+4. Re-run `install-powershell.ps1` on each machine (it is idempotent), then confirm
    completion still works — `git checkout <TAB>` in a repo with branches.
 
 ### Gotcha worth remembering
@@ -237,6 +291,8 @@ feedback memories. Nothing in it names a company, a repo, or a host.
   that machine's `settings.json` enables.
 - `-SkipClaudeMd` leaves `CLAUDE.md` alone on the machine and in the repo, for a
   machine that keeps its own global rules.
+- `-SkipMemory` leaves the feedback memories alone on the machine and in the
+  repo. The `Claude` part of `install.ps1` passes all three.
 - When skillshare is set up, install runs `skillshare sync` last, which links
   the skills into every skillshare target.
 - `-Skills` and `-ExcludeSkills` take skill names, wildcards allowed, and
@@ -337,14 +393,20 @@ Install also:
   the machine's `config.yml` sets one;
 - sets `"bellStyle": ["audible", "taskbar"]` in the Windows Terminal profile
   defaults, so a background tab chimes and flashes when omp finishes or asks.
-  Run `install.ps1` first: its font step only patches empty profile defaults.
+  Run `install-powershell.ps1` first: its font step only patches empty profile
+  defaults.
 
 - Install never deletes. It copies each file it changes to
   `~/.omp/agent/backups/powershell-setup-<timestamp>/` first.
 - The repo carries no model settings. Export leaves `modelRoles`, `cycleOrder`,
   `defaultThinkingLevel`, `compaction.modelThresholds`,
-  `task.agentModelOverrides`, `task.maxEffort`, and `retry.fallbackChains` out
-  of `config.yml`, and install keeps the ones already in the machine's file.
+  `task.agentModelOverrides`, `task.perCallModelAllow`, `task.maxEffort`, and
+  `retry.fallbackChains` out of `config.yml`, and install keeps the ones already
+  in the machine's file.
+- `-SkipSettings` leaves `config.yml` and `AGENTS.md` alone on the machine and in
+  the repo. The `Omp` part of `install.ps1` passes it. To use the theme then, set
+  `theme.dark: claude-code` in your `config.yml`. For the status line extension,
+  set `statusLine.showHookStatus: true`.
 - Export mirrors the machine. A theme or extension deleted locally is deleted
   from `omp/`. Export leaves agents alone, since `claude/agents` holds them.
 - To test an install without touching the live setup, run
@@ -354,6 +416,39 @@ After install on a new machine, sign in with `/login` for each provider you
 use and set `modelRoles` with `/model`.
 
 Not included: credentials (`agent.db`), sessions, and Mnemopi memories.
+
+## Desktop
+
+`install-desktop.ps1` installs the `Widgets`, `GlassFolders`, `Taskbar`,
+`WindowKeys`, `WindowsLook`, and `Tern` parts, or exports them.
+
+```powershell
+.\install-desktop.ps1 -Part Taskbar, WindowKeys   # repo -> this machine
+.\install-desktop.ps1 -Export                     # this machine -> repo
+```
+
+| | |
+|---|---|
+| `desktop/rainmeter/` | the `DesktopFeed` and `GlassFolders` skins, the changes to the Big Sur skins as `bigsur.patch`, and the widget positions |
+| `desktop/windhawk/` | the settings of each mod, and `engine.ini`, the list of programs Windhawk may load into |
+| `desktop/komorebi/` | the Komorebi settings, the keys in `whkdrc`, and the start and stop scripts |
+| `tern/` | the Tern settings, theme, and the `attention-flash` and `tab-tools` plugins |
+
+- Nothing starts during the install. Sign out and in to start it all.
+- Third-party files are downloaded, not stored here. Big Sur, Komorebi, whkd, and
+  Windhawk are checked against a known SHA-256. The Windhawk mods come from
+  <https://mods.windhawk.net> in the version each settings file names.
+- Install leaves another copy of Big Sur alone, and an all-users Windhawk stops
+  the `Taskbar` part, because two copies would clash.
+- To remove a part from sign-in, turn off its entry in Task Manager under
+  **Startup apps**: Rainmeter, Windhawk, or Komorebi.
+- Install copies each file it changes to
+  `Documents\powershell-setup backups\<timestamp>\` first.
+- **To move your own setup to a new PC**, run `-Export`, commit, and copy the
+  `private\` folder across by hand before you install. Git ignores it. It holds
+  the weather location and the shortcuts in the glass folders.
+- To test an install without touching the live setup, run
+  `.\install-desktop.ps1 -Root <empty folder> -SkipExternal`.
 
 ## Keyboard
 
@@ -369,3 +464,7 @@ Not included: credentials (`agent.db`), sessions, and Mnemopi memories.
 posh-git is MIT licensed, © Keith Dahlby and contributors —
 <https://github.com/dahlbyk/posh-git>. It is vendored here, with patches, only
 to keep the customizations portable.
+
+The widgets build on [Big Sur for Rainmeter](https://github.com/fediaFedia/BigSurRainmeter)
+by fediaFedia, which is downloaded and patched at install time. The `Tern` part
+installs [tern-projects](https://github.com/thegeneralist01/tern-projects).

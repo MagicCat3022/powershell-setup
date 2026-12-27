@@ -1,5 +1,5 @@
 # Portable PowerShell setup — dot-sourced from $PROFILE by a small local stub
-# that install.ps1 writes. Everything here is machine-independent; anything
+# that install-powershell.ps1 writes. Everything here is machine-independent; anything
 # machine-specific (e.g. the PowerToys CommandNotFound block, which PowerToys
 # manages and rewrites itself) stays in the local $PROFILE.
 
@@ -11,9 +11,9 @@ $setupRoot = Split-Path $PSScriptRoot -Parent
 $env:STARSHIP_CONFIG = Join-Path $setupRoot 'starship\starship.toml'
 
 # ── posh-git (patched — see modules/posh-git) ───────────────────────────────
-# install.ps1 normally junctions this into the user module path:
+# install-powershell.ps1 normally junctions this into the user module path:
 #   Documents\PowerShell\Modules\posh-git -> <repo>\modules\posh-git
-# If that junction is missing (install.ps1 not run, or the machine disallows
+# If that junction is missing (install-powershell.ps1 not run, or the machine disallows
 # it), fall back to putting the repo's module dir on PSModulePath directly so
 # the setup still works. Test-Path is used rather than Get-Module -ListAvailable
 # because the latter scans every PSModulePath entry and costs far more.
