@@ -1,0 +1,422 @@
+diff --git a/@Resources/Global.inc b/@Resources/Global.inc
+index e322225..2125989 100644
+--- a/@Resources/Global.inc
++++ b/@Resources/Global.inc
+@@ -8,12 +8,12 @@ Padding=0
+ ScaleDpi=1
+-ThemeFont=SF Pro Rounded Medium
++ThemeFont=SF Pro Rounded
+ ThemeFontSemibold=SF Pro Rounded Semibold
+ ThemeFontLight=SF Pro Rounded Light
+-HideLabels=0
++HideLabels=1
+ SubstituteFeed="&apos;":"'","&quot;":"","&Quot;":"","&amp;":"&","&lt;br&gt;":"","![CDATA[":"","]]":"","...":"","<":"",">":"","/PRE&gt;":"","PRE&gt;":"","&lt;":"","&#39;":"'","&#228;":"ä","&#246;":"ö","&#8211;":"–"
+ SubstituteLink="&amp;":"&","<![CDATA[":"","]]>":""
+-redcolor=255,90,90
++redcolor=255,255,255,150
+ CodePage=0
+ GlobalWeatherCode=
+-Opacity=255
++opacity=255
+ title=0
+@@ -25,3 +25,3 @@ textopacity=200
+ colorskin2=0,0,26
+-InlineShadow=
++InlineShadow=Shadow | 2 | 2 | 3.5 | 0,0,0,150
+ HideUnits=1
+@@ -29,3 +29,3 @@ DisplayAMPM=1
+ TimeFormat=%H:%M
+-colorskin=30,30,30
++colorskin=0,0,0
+ FirstTime=0
+@@ -34,3 +34,3 @@ EditManually=0
+ Draggable=1
+-opacity2=255
++opacity2=100
+ roundness=15
+@@ -42,10 +42,10 @@ BlurRound=Round
+ radius=23
+-IconTint=
++IconTint=#*textcolor2*#
+ IconGreyscale=0
+-SelectedStyle=Dark
++SelectedStyle=DarkGlass
+ 
+-StrokeWidth=0
+-StrokeColor=255,255,255,30
++StrokeWidth=1
++StrokeColor=30,30,30,100
+ StrokeOpacity=255
+-WidgetShadow=1
++WidgetShadow=0
+ WidgetShadowOpacity=150
+@@ -53,3 +53,3 @@ colorskinGrad=30,30,30
+ colorskinGradAngle=135
+-StrokeColorGrad=255,255,255,100
++StrokeColorGrad=255,255,255,200
+ StrokeAngle=135
+diff --git a/Widgets/Double/Calendar/UserVariables.inc b/Widgets/Double/Calendar/UserVariables.inc
+index dff2890..590aea2 100644
+--- a/Widgets/Double/Calendar/UserVariables.inc
++++ b/Widgets/Double/Calendar/UserVariables.inc
+@@ -6,3 +6,3 @@ ScaleDPI=#ScaleDpi#
+ Style=Default
+-StartOnMonday=1
++StartOnMonday=0
+ ChangedTo=1
+diff --git a/Widgets/Double/Calendar0/Item.ini b/Widgets/Double/Calendar0/Item.ini
+index 5eb6f66..88c71ec 100644
+--- a/Widgets/Double/Calendar0/Item.ini
++++ b/Widgets/Double/Calendar0/Item.ini
+@@ -54,3 +54,3 @@ Bumper.top=10
+ Bumper.bottom=0
+-Notes=Do the Laundry
++Notes=Click to add a note
+ Notes2=-
+diff --git a/Widgets/Double/Calendar0/UserVariables.inc b/Widgets/Double/Calendar0/UserVariables.inc
+index dff2890..1cb98b2 100644
+--- a/Widgets/Double/Calendar0/UserVariables.inc
++++ b/Widgets/Double/Calendar0/UserVariables.inc
+@@ -6,4 +6,4 @@ ScaleDPI=#ScaleDpi#
+ Style=Default
+-StartOnMonday=1
+-ChangedTo=1
++StartOnMonday=0
++ChangedTo=0
+ Height=160
+@@ -49,2 +49,2 @@ UseLocalMonths=1
+ 
+-StartOnMonday=1
++StartOnMonday=0
+diff --git a/Widgets/Double/Music/Item.ini b/Widgets/Double/Music/Item.ini
+index 18d53f8..b59422e 100644
+--- a/Widgets/Double/Music/Item.ini
++++ b/Widgets/Double/Music/Item.ini
+@@ -1,2 +1,3 @@
+ [Rainmeter]
++OnUnfocusAction=[!CommandMeasure Feed "PlayerLostFocus()" "DesktopFeed\History"]
+ DragGroup=BigSur
+@@ -34,3 +35,3 @@ License=Creative Commons Attribution-Noncommercial-Share Alike 3.0 License
+ 
+- 
++ 
+  [Variables] 
+@@ -81,3 +82,2 @@ PlayerName=[mPlayer]
+ PlayerType=ARTIST
+-Substitute="":"-"
+ 
+@@ -88,3 +88,2 @@ PlayerName=[mPlayer]
+ PlayerType=ALBUM
+-Substitute="":"-"
+ 
+@@ -139,26 +138,13 @@ MouseActionCursor=1
+ 
+-[MusicICon]
+-Meter=Image
+-ImageName=#@#Graphics\Music\#Player#.png
+-x=(300)*#scaledpi#
+-y=(122)*#scaledpi#
+-w=(25)*#scaledpi#
+-h=(25)*#scaledpi#
+-LeftMouseUpAction=[!CommandMeasure mPlayer OpenPlayer]
+-MouseActionCursor=1
+-
+-[MusicICon2]
+-Meter=Image
+-ImageName=#@#Graphics\Music\#Player##IconGreyscale#.png
+-x=(300)*#scaledpi#
+-y=(122)*#scaledpi#
+-w=(25)*#scaledpi#
+-h=(25)*#scaledpi#
+-LeftMouseUpAction=[!CommandMeasure mPlayer OpenPlayer]
++[HistoryButton]
++Meter=Shape
++X=(300*#scaledpi#)
++Y=(122*#scaledpi#)
++Shape=Rectangle 0,0,(25*#scaledpi#),(25*#scaledpi#) | StrokeWidth 0 | Fill Color 0,0,0,1
++Shape2=Ellipse (12.5*#scaledpi#),(12.5*#scaledpi#),(9*#scaledpi#) | StrokeWidth (1.6*#scaledpi#) | Stroke Color #textcolor2#,#textopacity# | Fill Color 0,0,0,1
++Shape3=Line (12.5*#scaledpi#),(7.5*#scaledpi#),(12.5*#scaledpi#),(12.5*#scaledpi#) | StrokeWidth (1.6*#scaledpi#) | Stroke Color #textcolor2#,#textopacity#
++Shape4=Line (12.5*#scaledpi#),(12.5*#scaledpi#),(16.5*#scaledpi#),(14.5*#scaledpi#) | StrokeWidth (1.6*#scaledpi#) | Stroke Color #textcolor2#,#textopacity#
+ MouseActionCursor=1
+-imagetint=#textcolor2#,#textopacity#
+-
+-
+-
+-
++ToolTipText=Played recently
++LeftMouseUpAction=[!CommandMeasure Feed "Toggle()" "DesktopFeed\History"]
+ 
+@@ -173,2 +159,3 @@ h=(120)*#scaledpi#
+ ImageName="%1"
++PreserveAspectRatio=2
+ ToolTipTitle=[mAlbum]
+@@ -198,9 +185,9 @@ StringAlign=LEFT
+ AntiAlias=1
+-W=((#Height#-20))*#scaledpi#
+-H=((#Height#/8))*#scaledpi#
++W=((#Height#-0))*#scaledpi#
+ X=(160*#scaledpi#)
+ ClipString=2
++ClipStringH=(40*#scaledpi#)
+ Y=(30*#scaledpi#)
+ FontColor=#textcolor2#,#textopacity#
+-InlineSetting=#InlineShadow#
++InlineSetting=#InlineShadow#
+ FontSize=((#Height#/16))*#scaledpi#
+@@ -219,3 +206,3 @@ Y=-2R
+ FontColor=#redcolor#
+-InlineSetting=#InlineShadow#
++InlineSetting=#InlineShadow#
+ FontSize=((#Height#/16))*#scaledpi#
+@@ -234,3 +221,3 @@ Y=-2R
+ FontColor=#textcolor2#,100
+-InlineSetting=#InlineShadow#
++InlineSetting=#InlineShadow#
+ FontSize=((#Height#/16))*#scaledpi#
+diff --git a/Widgets/Double/Music/UserVariables.inc b/Widgets/Double/Music/UserVariables.inc
+index 1e77716..ed26d48 100644
+--- a/Widgets/Double/Music/UserVariables.inc
++++ b/Widgets/Double/Music/UserVariables.inc
+@@ -2,3 +2,3 @@
+ ScaleDPI=#ScaleDpi#
+-Player=WMP
++Player=Spotify
+ Height=212
+diff --git a/Widgets/Double/Weather/UserVariables.inc b/Widgets/Double/Weather/UserVariables.inc
+index a480d14..ffa7ce4 100644
+--- a/Widgets/Double/Weather/UserVariables.inc
++++ b/Widgets/Double/Weather/UserVariables.inc
+@@ -32,3 +32,3 @@ ScaleDPI=#ScaleDpi#
+ 
+-Language=en-CA
++Language=en-US
+ ;Language=fr-FR
+@@ -41,3 +41,3 @@ Language=en-CA
+ 
+-Units=m
++Units=e
+ ;Units=m
+diff --git a/Widgets/Mini/RecycleBin/Item.ini b/Widgets/Mini/RecycleBin/Item.ini
+index b153afa..55591ee 100644
+--- a/Widgets/Mini/RecycleBin/Item.ini
++++ b/Widgets/Mini/RecycleBin/Item.ini
+@@ -1,97 +1,98 @@
+-[Rainmeter]
+-DragGroup=BigSur
+-Group=Widget | BigSur
+-Author=Xyrfo and fediaFedia
+-OnRefreshAction=[!SetTransparency "#opacity#"]
+-MouseActionCursor=0
+-MiddleMouseUpAction=!DeactivateConfig
+-Update=5000
+-
+-Blur=#globalblurenable#
+-BlurRegion=2,(11-#Padding#)*#ScaleDpi#,(10-#Padding#)*#ScaleDpi#,(#height#+#Padding#+#Padding#)*#ScaleDpi#,(#height#+#Padding#+#Padding#)*#ScaleDpi#,(#radius#*#ScaleDpi#)
+-
+-RightMouseUpAction=[!SkinCustomMenu]
+-ContextTitle=#Settings#
+-ContextAction=["#@#Config.exe" #Type# "#CURRENTCONFIG#" "#CURRENTFILE#" "#SETTINGSPATH#" "#SKINSPATH#" "#PROGRAMPATH#" "#scaledpi#"]
+-
+-ContextTitle2=#Alternative#
+-ContextAction2=[!ActivateConfig "#CURRENTCONFIG#"]
+-ContextTitle3=#Close#
+-ContextAction3=[!DeactivateConfig]
+-ContextTitle4=----
+-ContextAction4=[]
+-
+-ContextTitle5=Empty Trash
+-ContextAction5=[!CommandMeasure MeasureBin EmptyBin]
+-
+-ContextTitle6=#AddItems#
+-ContextAction6=[!ActivateConfig "BigSur\Gallery" "Gallery.ini"]
+-ContextTitle7=----
+-ContextAction7=[]
+-ContextTitle8=#MoreActions#
+-ContextAction8=[!SkinMenu]
+-
+-[Metadata]
+-Version=1.5.0
+-Information=BigSur 27 for Rainmeter
+-License=Creative Commons Attribution-Noncommercial-Share Alike 3.0 License
+-
+- 
+- [Variables] 
+-Type=Mini
+-@include=#@#Global.inc
+-@include1=#@#Languages\#MainLanguage#.inc
+-@include2=#@#\Structure\#Type#\Type.inc
+-@include3=UserVariables.inc
+-Name=Trash
+-
+-[MeasureBinItems]
+-Measure=Plugin
+-Plugin=Plugins\RecycleManager.dll
+-Drives=ALL
+-RecycleType=COUNT
+-
+-[MeasureBinSize]
+-Measure=Plugin
+-Plugin=Plugins\RecycleManager.dll
+-Drives=ALL
+-RecycleType=SIZE
+-
+-[MeasureBinSize2]
+-Measure=Calc
+-DynamicVariables=1
+-Formula=ROUND([MeasureBinSize] / 1024 / 1024 / 1024, 2)
+-
+-
+-[MeasureBin]
+-Measure=Plugin
+-Plugin=Plugins\RecycleManager.dll
+-Drives=ALL
+-RecycleType=COUNT
+-IfEqualValue=0
+-IfEqualAction=!Execute [!HideMeter BinFull][!ShowMeter BinEmpty]
+-IfAboveValue=0
+-IfAboveAction=!Execute [!HideMeter BinEmpty][!ShowMeter BinFull]
+-
+-[BinEmpty]
+-Meter=Image
+-ImageName=#currentpath#\RecycleEmpty.png
+-DynamicVariables=1
+-LeftMouseUpAction=!execute ["shell:RecycleBinFolder"]
+-MeterStyle=Icon
+-AntiAlias=1
+-ImageTint=#IconTintSpecial#
+-Greyscale=#IconGreyscale#
+-ToolTipText=[MeasureBinItems] Items#CRLF#[MeasureBinSize2] GB
+-
+-[BinFull]
+-Meter=Image
+-ImageName=#currentpath#\RecycleFull.png
+-DynamicVariables=1
+-LeftMouseUpAction=!execute ["shell:RecycleBinFolder"]
+-MeterStyle=Icon
+-AntiAlias=1
+-ImageTint=#IconTintSpecial#
+-Greyscale=#IconGreyscale#
+-ToolTipText=[MeasureBinItems] Items#CRLF#[MeasureBinSize2] GB
+-
++[Rainmeter]
++DragGroup=BigSur
++Group=Widget | BigSur
++Author=Xyrfo and fediaFedia
++OnRefreshAction=[!SetTransparency "#opacity#"]
++MouseActionCursor=0
++MiddleMouseUpAction=!DeactivateConfig
++Update=5000
++
++Blur=#globalblurenable#
++BlurRegion=2,(11-#Padding#)*#ScaleDpi#,(10-#Padding#)*#ScaleDpi#,(#height#+#Padding#+#Padding#)*#ScaleDpi#,(#height#+#Padding#+#Padding#)*#ScaleDpi#,(#radius#*#ScaleDpi#)
++
++RightMouseUpAction=[!SkinCustomMenu]
++ContextTitle=#Settings#
++ContextAction=["#@#Config.exe" #Type# "#CURRENTCONFIG#" "#CURRENTFILE#" "#SETTINGSPATH#" "#SKINSPATH#" "#PROGRAMPATH#" "#scaledpi#"]
++
++ContextTitle2=#Alternative#
++ContextAction2=[!ActivateConfig "#CURRENTCONFIG#"]
++ContextTitle3=#Close#
++ContextAction3=[!DeactivateConfig]
++ContextTitle4=----
++ContextAction4=[]
++
++ContextTitle5=Empty Trash
++ContextAction5=[!CommandMeasure MeasureBin EmptyBin]
++
++ContextTitle6=#AddItems#
++ContextAction6=[!ActivateConfig "BigSur\Gallery" "Gallery.ini"]
++ContextTitle7=----
++ContextAction7=[]
++ContextTitle8=#MoreActions#
++ContextAction8=[!SkinMenu]
++
++[Metadata]
++Version=1.5.0
++Information=BigSur 27 for Rainmeter
++License=Creative Commons Attribution-Noncommercial-Share Alike 3.0 License
++
++ 
++ [Variables] 
++Type=Mini
++@include=#@#Global.inc
++@include1=#@#Languages\#MainLanguage#.inc
++@include2=#@#\Structure\#Type#\Type.inc
++@include3=UserVariables.inc
++Name=Trash
++
++[MeasureBinItems]
++Measure=Plugin
++Plugin=Plugins\RecycleManager.dll
++Drives=ALL
++RecycleType=COUNT
++
++[MeasureBinSize]
++Measure=Plugin
++Plugin=Plugins\RecycleManager.dll
++Drives=ALL
++RecycleType=SIZE
++
++[MeasureBinSize2]
++Measure=Calc
++DynamicVariables=1
++Formula=ROUND([MeasureBinSize] / 1024 / 1024 / 1024, 2)
++
++
++[MeasureBin]
++Measure=Plugin
++Plugin=Plugins\RecycleManager.dll
++Drives=ALL
++RecycleType=COUNT
++IfEqualValue=0
++IfEqualAction=!Execute [!HideMeter BinFull][!ShowMeter BinEmpty]
++IfAboveValue=0
++IfAboveAction=!Execute [!HideMeter BinEmpty][!ShowMeter BinFull]
++
++[BinEmpty]
++Meter=Image
++ImageName=#currentpath#\RecycleEmpty.png
++;Blue when empty, orange when it holds files.
++DynamicVariables=1
++LeftMouseUpAction=!execute ["shell:RecycleBinFolder"]
++MeterStyle=Icon
++AntiAlias=1
++ImageTint=100,180,255
++Greyscale=#IconGreyscale#
++ToolTipText=[MeasureBinItems] Items#CRLF#[MeasureBinSize2] GB
++
++[BinFull]
++Meter=Image
++ImageName=#currentpath#\RecycleFull.png
++DynamicVariables=1
++LeftMouseUpAction=!execute ["shell:RecycleBinFolder"]
++MeterStyle=Icon
++AntiAlias=1
++ImageTint=255,159,10
++Greyscale=#IconGreyscale#
++ToolTipText=[MeasureBinItems] Items#CRLF#[MeasureBinSize2] GB
++
+diff --git a/Widgets/Regular/System/UserVariables.inc b/Widgets/Regular/System/UserVariables.inc
+index 7442b58..ca32a5a 100644
+--- a/Widgets/Regular/System/UserVariables.inc
++++ b/Widgets/Regular/System/UserVariables.inc
+@@ -2,5 +2,5 @@
+ ScaleDPI=#ScaleDpi#
+-Color1=#textcolor2#
+-Color2=#textcolor2#
+-Color3=#textcolor2#
++Color1=64,200,255
++Color2=255,159,10
++Color3=48,209,88
+ UseSSD=SSD
+diff --git a/Widgets/Regular/Toggles/Item.ini b/Widgets/Regular/Toggles/Item.ini
+index c6be82e..b7a2860 100644
+--- a/Widgets/Regular/Toggles/Item.ini
++++ b/Widgets/Regular/Toggles/Item.ini
+@@ -46,4 +46,4 @@ Height=160
+ Ding=1
+-Index1Hide=0
+-Index2Hide=1
++Index1Hide=1
++Index2Hide=0
+ BluetoothEnabled=0

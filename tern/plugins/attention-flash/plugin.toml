@@ -1,0 +1,6 @@
+schema = 1
+id = "attention-flash"
+name = "Attention Flash"
+version = "0.1.0"
+description = "Flashes the taskbar button when an agent waits for you or ends its turn."
+window = "window.luau"

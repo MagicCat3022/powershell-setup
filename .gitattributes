@@ -1,0 +1,3 @@
+# These hold the exact bytes a program reads. bigsur.patch has mixed line endings.
+desktop/** -text
+tern/** -text

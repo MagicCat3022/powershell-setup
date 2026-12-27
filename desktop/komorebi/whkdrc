@@ -1,0 +1,50 @@
+.shell cmd
+
+# The Win key is Hyprland's SUPER. Win+Shift+P pauses every key here until it is pressed again.
+.pause win + shift + p
+
+# Focus
+win + left : start "" "{{PYTHONW}}" -I -S "%WHKD_CONFIG_HOME%\focus.py" left
+win + right : start "" "{{PYTHONW}}" -I -S "%WHKD_CONFIG_HOME%\focus.py" right
+win + up : start "" "{{PYTHONW}}" -I -S "%WHKD_CONFIG_HOME%\focus.py" up
+win + down : start "" "{{PYTHONW}}" -I -S "%WHKD_CONFIG_HOME%\focus.py" down
+# Komorebi 0.1.41 sticks on the first floating window with `next`. `previous` visits them all.
+win + tab : komorebic cycle-focus previous
+# Jumps between the tiled and the floating windows of a workspace. Komorebi lowers the other group
+# below the Rainmeter widgets, so the widgets are sent back to the bottom.
+win + t : komorebic toggle-workspace-layer & "C:\Program Files\Rainmeter\Rainmeter.exe" [!Delay 150][!ZPos "-2" "*"][!Delay 350][!ZPos "-2" "*"][!ZPos "2" "DesktopFeed\Hotkeys"]
+
+# Move the window
+win + shift + left : komorebic move left
+win + shift + right : komorebic move right
+win + shift + up : komorebic move up
+win + shift + down : komorebic move down
+
+# Workspaces 1 to 5 are on the left monitor, 6 to 9 on the right
+win + 1 : komorebic focus-monitor-workspace 0 0
+win + shift + 1 : komorebic move-to-monitor-workspace 0 0
+win + 2 : komorebic focus-monitor-workspace 0 1
+win + shift + 2 : komorebic move-to-monitor-workspace 0 1
+win + 3 : komorebic focus-monitor-workspace 0 2
+win + shift + 3 : komorebic move-to-monitor-workspace 0 2
+win + 4 : komorebic focus-monitor-workspace 0 3
+win + shift + 4 : komorebic move-to-monitor-workspace 0 3
+win + 5 : komorebic focus-monitor-workspace 0 4
+win + shift + 5 : komorebic move-to-monitor-workspace 0 4
+win + 6 : komorebic focus-monitor-workspace 1 0
+win + shift + 6 : komorebic move-to-monitor-workspace 1 0
+win + 7 : komorebic focus-monitor-workspace 1 1
+win + shift + 7 : komorebic move-to-monitor-workspace 1 1
+win + 8 : komorebic focus-monitor-workspace 1 2
+win + shift + 8 : komorebic move-to-monitor-workspace 1 2
+win + 9 : komorebic focus-monitor-workspace 1 3
+win + shift + 9 : komorebic move-to-monitor-workspace 1 3
+
+# Windows
+win + c : komorebic close
+win + v : komorebic toggle-float
+win + f : start "" "{{PYTHONW}}" "%WHKD_CONFIG_HOME%\maximise.py"
+
+# Apps. Win+E for File Explorer is already a Windows shortcut.
+win + q : start "" wt -w new
+win + r : start "" x-cmdpal:

@@ -1,0 +1,28 @@
+/* omp's claude-code theme on Windows Terminal's One Half Dark colors. */
+@import "claude-code";
+
+:root {
+	color-scheme: dark;
+
+	--tv-bg: #282c34;
+	--tv-fg: #dcdfe4;
+	--tv-cur: #a3b3cc;
+	--page: #21252b;
+
+	--ansi0: #282c34;
+	--ansi1: #e06c75;
+	--ansi2: #98c379;
+	--ansi3: #e5c07b;
+	--ansi4: #61afef;
+	--ansi5: #c678dd;
+	--ansi6: #56b6c2;
+	--ansi7: #dcdfe4;
+	--ansi8: #5a6374;
+	--ansi9: #e06c75;
+	--ansi10: #98c379;
+	--ansi11: #e5c07b;
+	--ansi12: #61afef;
+	--ansi13: #c678dd;
+	--ansi14: #56b6c2;
+	--ansi15: #dcdfe4;
+}

@@ -1,0 +1,6 @@
+schema = 1
+id = "tab-tools"
+name = "Tab Tools"
+version = "0.1.0"
+description = "Moves the focused block into a new tab."
+window = "window.luau"

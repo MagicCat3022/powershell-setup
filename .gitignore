@@ -1,4 +1,4 @@
-# Directories install.ps1 moves aside when it replaces a real posh-git install
+# Directories install-powershell.ps1 moves aside when it replaces a real posh-git install
 modules/posh-git.replaced-*
 *.replaced-*
 
@@ -10,3 +10,6 @@ posh-git_tabexp.log
 *.swp
 Thumbs.db
 desktop.ini
+
+# Personal data that install-desktop.ps1 -Export writes
+/private/

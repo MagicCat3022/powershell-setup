@@ -1,0 +1,32 @@
+{
+  "theme": "Dark",
+  "theme_dark": "one-half-dark",
+  "font_family": "Ioskeley Mono Term",
+  "ui_font": "Geist",
+  "pane_headers": "Split",
+  "surface_thought_lines": 2,
+  "composer_text": "Markdown",
+  "surface_chat": "Spine",
+  "chat_width": "Full",
+  "agent_placement": "new_tab",
+  "files": {
+    "git_blame_inline": true,
+    "git_blame_gutter": true,
+    "edit_predictions": true
+  },
+  "git": {
+    "path_tree": true
+  },
+  "agents": {
+    "notify_turn_finished": true,
+    "sound_in_front": true
+  },
+  "keybinds": {
+    "ctrl+alt+shift+m": "plugin.tab-tools.move_to_new_tab",
+    "ctrl+shift+b": "plugin.tern-projects.projects",
+    "ctrl+tab": [
+      "browser.next_tab",
+      "plugin.tab-tools.recent_tab"
+    ]
+  }
+}
