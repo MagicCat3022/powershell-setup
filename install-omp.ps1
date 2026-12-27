@@ -33,9 +33,9 @@
 
     Model settings differ between setups, so the repo carries none: export
     leaves modelRoles, cycleOrder, defaultThinkingLevel,
-    compaction.modelThresholds, task.agentModelOverrides, task.maxEffort, and
-    retry.fallbackChains out of config.yml, and install keeps the ones already
-    in the machine's config.yml.
+    compaction.modelThresholds, task.agentModelOverrides,
+    task.perCallModelAllow, task.maxEffort, and retry.fallbackChains out of
+    config.yml, and install keeps the ones already in the machine's config.yml.
 
 .PARAMETER Export
     Copy from this machine into the repo.
@@ -43,6 +43,9 @@
 .PARAMETER AgentDir
     The omp agent directory. Point it at an empty folder, together with
     -SkipExternal, to test an install without touching the live setup.
+
+.PARAMETER SkipSettings
+    Leave config.yml and AGENTS.md alone, on the machine and in the repo.
 
 .PARAMETER SkipExternal
     Skip steps 1, 4, and 5: the omp install, the model download, and the
@@ -52,6 +55,7 @@
 param(
     [switch]$Export,
     [string]$AgentDir = (Join-Path $HOME '.omp\agent'),
+    [switch]$SkipSettings,
     [switch]$SkipExternal
 )
 
@@ -126,7 +130,7 @@ function Sync-Tree([string]$src, [string]$dst, [string]$label) {
 # runs from its key line to the last following line that is blank or indented
 # deeper (or is a list item at the key's own indent).
 $modelPaths = 'modelRoles', 'cycleOrder', 'defaultThinkingLevel', 'retry.fallbackChains',
-    'compaction.modelThresholds', 'task.agentModelOverrides', 'task.maxEffort'
+    'compaction.modelThresholds', 'task.agentModelOverrides', 'task.perCallModelAllow', 'task.maxEffort'
 
 function Find-YamlBlock([System.Collections.Generic.List[string]]$lines, [string]$path) {
     $lo = 0; $hi = $lines.Count; $indent = 0
@@ -215,7 +219,7 @@ if (-not $Export -and -not $SkipExternal) {
 # ── 2. config, AGENTS.md, themes, extensions, checks ───────────────────────
 Write-Step 'Config, AGENTS.md, themes, extensions, extension checks...'
 
-foreach ($name in 'config.yml', 'AGENTS.md') {
+foreach ($name in $(if (-not $SkipSettings) { 'config.yml', 'AGENTS.md' })) {
     $m = Join-Path $AgentDir $name
     $s = Join-Path $store $name
     $src, $dst = if ($Export) { $m, $s } else { $s, $m }
@@ -252,7 +256,7 @@ if (-not $Export) {
 if (-not $Export -and -not $SkipExternal) {
     # ── 4. tiny local model ─────────────────────────────────────────────────
     Write-Step "`nLocal model..."
-    $tiny = Select-String -LiteralPath (Join-Path $AgentDir 'config.yml') -Pattern '^\s+tiny:\s*local/(\S+)' |
+    $tiny = Select-String -Path (Join-Path $AgentDir 'config.yml') -Pattern '^\s+tiny:\s*local/(\S+)' -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if (-not $tiny) {
         Write-Ok 'no local model in modelRoles.tiny'

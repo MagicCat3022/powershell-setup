@@ -61,6 +61,9 @@
     Leave CLAUDE.md alone, on the machine and in the repo, for a machine that
     keeps its own global rules.
 
+.PARAMETER SkipMemory
+    Leave the feedback memories alone, on the machine and in the repo.
+
 .PARAMETER SkipExternal
     Skip step 4. Plugins, skills-CLI skills, skillshare skills, and MCP
     servers always install into the real user profile, whatever -ClaudeDir
@@ -82,6 +85,7 @@ param(
                            else { Join-Path $HOME 'Documents\Github' }),
     [switch]$SkipSettings,
     [switch]$SkipClaudeMd,
+    [switch]$SkipMemory,
     [switch]$SkipExternal,
     [string[]]$Skills = @('*'),
     [string[]]$ExcludeSkills = @()
@@ -342,7 +346,10 @@ $storeMem   = Join-Path $store 'memory'
 $machineIdx = Join-Path $memDir 'MEMORY.md'
 $storeIdx   = Join-Path $storeMem 'MEMORY.md'
 
-if ($Export) {
+if ($SkipMemory) {
+    Write-Ok 'skipped'
+}
+elseif ($Export) {
     $feedback = @(Get-ChildItem -LiteralPath $memDir -Filter '*.md' -File -ErrorAction SilentlyContinue |
         Where-Object {
             $_.Name -ne 'MEMORY.md' -and
