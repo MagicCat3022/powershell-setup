@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as tick } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import "./stub-pi-tui.ts";
 import { setNative } from "./stubs/pi-tui.ts";
 
@@ -595,6 +596,139 @@ try {
 	await mc.command("", picking.ctx);
 	check("a multiple-choice question offers its options as checkboxes", (picking.shown.forms[0] ?? "").includes('type="checkbox" name="choice" value="opt-3"'), picking.shown.forms[0]);
 	check("a multiple-choice answer names every picked option", mc.sent[0]?.content.includes('Picked options: "Mon", "Wed"') === true, mc.sent);
+
+	// ── pictures and links ───────────────────────────────────────────────
+	const pics = path.join(dir, "pics");
+	fs.mkdirSync(pics);
+	const plain = path.join(pics, "plain.png");
+	const spaced = path.join(pics, "my shot (2).png");
+	const gone = path.join(pics, "gone.png");
+	for (const image of [plain, spaced]) fs.writeFileSync(image, "png");
+	const art = session({ id: "s-art", cwd: pics });
+	const p = instance();
+	/** Opens a question in `pics` and returns its number. */
+	const openArt = async (params: Record<string, unknown>) => {
+		const result = text(await p.tool({ action: "open", question: "Which?", context: "c", ...params }, art.ctx));
+		return Number(/^Opened Q(\d+)/.exec(result)?.[1]);
+	};
+	/** The form /questions shows for Q<n>, left with Cancel. */
+	const formOf = async (n: number) => {
+		art.forms.push(undefined);
+		await p.command(String(n), art.ctx);
+		return art.shown.forms.at(-1) ?? "";
+	};
+
+	const inContext = await formOf(
+		await openArt({
+			context: '![Own line](plain.png)\n\nText ![mid](https://example.com/m.png) after.\n\n1. one\n2. item ![listed](plain.png)\n\n<img src="plain.png" alt="tag">',
+		}),
+	);
+	check(
+		"a context picture becomes a picture on its own line, inside a paragraph, inside a list item, and as an <img> tag",
+		[
+			`<p><img src="${plain}" alt="Own line"></p>`,
+			'<p>Text <img src="https://example.com/m.png" alt="mid"> after.</p>',
+			`<p>2. item <img src="${plain}" alt="listed"></p>`,
+			`<p><img src="${plain}" alt="tag"></p>`,
+		].every(s => inContext.includes(s)) && !inContext.includes("<li>"),
+		inContext,
+	);
+	const inTable = await formOf(await openArt({ context: "| Before |\n|---|\n| ![cell](plain.png) |" }));
+	check("a picture in a table cell also shows after the table", inTable.includes(`</table>\n<img src="${plain}" alt="cell">`), inTable);
+
+	const sides = await openArt({ options: [{ label: "Left", image: "plain.png" }, { label: "Right" }] });
+	art.forms.push({ choice: "opt-1" }, {});
+	await p.command(String(sides), art.ctx);
+	const [first, second] = art.shown.forms.slice(-2);
+	const captioned = `<p>Picture for <strong>Left</strong>:</p>\n<img src="${plain}" alt="Left">`;
+	check(
+		"an option's picture shows under a line naming the option, outside every label",
+		first.includes(captioned) && !first.includes("Picture for <strong>Right") && !/<label>(?:(?!<\/label>).)*<img/s.test(first),
+		first,
+	);
+	const sidesView = await formOf(sides);
+	check("the words form and the answered view show the option's picture", second.includes(captioned) && sidesView.includes(captioned), { second, sidesView });
+	const sidesAnswer = p.sent.at(-1)?.content ?? "";
+	check("an answer names an option with a picture by its label only", sidesAnswer.includes('Picked option: "Left"\n') && !sidesAnswer.includes("plain.png"), sidesAnswer);
+
+	const relative = await openArt({ context: "![rel](plain.png)", options: [{ label: "A", image: "./plain.png" }] });
+	check(
+		"a relative picture path is stored as absolute",
+		question(relative).options[0].image === plain && question(relative).context === `![rel](<${plain}>)`,
+		question(relative),
+	);
+	const tricky = await openArt({ context: "![spaced](my shot (2).png)", options: [{ label: "A", image: "my shot (2).png" }] });
+	const trickyForm = await formOf(tricky);
+	check(
+		"a picture path with spaces and parentheses works",
+		question(tricky).options[0].image === spaced && trickyForm.includes(`<img src="${spaced}" alt="spaced">`),
+		trickyForm,
+	);
+	const fileUrl = pathToFileURL(spaced).href;
+	const fromUrl = await openArt({ context: `![url](${fileUrl})` });
+	check("a file: URL is stored as the path it names", question(fromUrl)?.context === `![url](<${spaced}>)`, question(fromUrl));
+	const quoted = "`![x](gone.png)`\n\n```\n![y](gone.png)\n```";
+	const inCode = await p.tool({ action: "open", question: "Code?", context: quoted }, art.ctx);
+	check("a picture written in code stays text and needs no file", !inCode.isError && !(await formOf(Number(/Q(\d+)/.exec(text(inCode))?.[1]))).includes("<img"), text(inCode));
+
+	const unused = load(file).next;
+	const refusedOpen = await p.tool({ action: "open", question: "Which?", context: "![x](gone.png)" }, art.ctx);
+	check("open refuses a missing picture and names its path", refusedOpen.isError === true && text(refusedOpen).includes(gone) && load(file).next === unused, text(refusedOpen));
+	const target = await openArt({});
+	const refusedUpdate = await p.tool({ action: "update", number: target, context: '<img src="gone.png">' }, art.ctx);
+	check(
+		"update refuses a missing picture and keeps the question",
+		refusedUpdate.isError === true && text(refusedUpdate).includes(gone) && question(target).revision === 1 && question(target).context === "c",
+		text(refusedUpdate),
+	);
+
+	const linked = await formOf(
+		await openArt({
+			question: "Read [the page](https://example.com/q)?",
+			context: "[wiki](https://en.wikipedia.org/wiki/A_(b)) [notes](file:///C:/My Docs/a.txt) [me](mailto:a@b.c) [code](vscode://file/C:/x.ts) https://x.y [`bare`](docs/a.md)",
+			options: [{ label: "Follow [guide](https://example.com/g)" }],
+		}),
+	);
+	const anchor = (url: string) => `<a href="${url}">${url}</a>`;
+	check(
+		"a link shows its text and URL, the URL as a link",
+		[
+			`the page (${anchor("https://example.com/q")})`,
+			`wiki (${anchor("https://en.wikipedia.org/wiki/A_(b)")})`,
+			`notes (${anchor("file:///C:/My Docs/a.txt")})`,
+			`me (${anchor("mailto:a@b.c")})`,
+			`code (${anchor("vscode://file/C:/x.ts")})`,
+			"<code>bare</code> (docs/a.md)",
+			`Follow guide (${anchor("https://example.com/g")})`,
+		].every(s => linked.includes(s)),
+		linked,
+	);
+	const unsafe = await formOf(await openArt({ context: "[x](javascript:alert(1)) [y](data:text/html,hi)", options: [{ label: "[z](JavaScript:void(0))" }] }));
+	check(
+		"a javascript: or data: URL is shown as text, never as a link",
+		!/<a href="(?:javascript|data):/i.test(unsafe) && ["x (javascript:alert(1))", "y (data:text/html,hi)", "z (JavaScript:void(0))"].every(s => unsafe.includes(s)),
+		unsafe,
+	);
+	const hostile = await formOf(await openArt({ context: '![<b>"q"](https://e.com/"><script>.png) [<i>](https://e.com/"onclick="x)' }));
+	check(
+		"HTML in a picture's text or in a URL is escaped",
+		hostile.includes('<img src="https://e.com/&quot;&gt;&lt;script&gt;.png" alt="&lt;b&gt;&quot;q&quot;">') &&
+			hostile.includes('&lt;i&gt; (<a href="https://e.com/&quot;onclick=&quot;x">') &&
+			!/<script|<b>|<i>/.test(hostile),
+		hostile,
+	);
+
+	const store = load(file);
+	const old = store.next;
+	store.next = old + 1;
+	store.questions.push({ ...store.questions[0], number: old, sessionId: "s-art", cwd: pics, status: "open", readRevision: 0, answers: [], changes: [], question: "Old?", context: "Plain **text**", options: [{ label: "Old A" }] });
+	fs.writeFileSync(file, JSON.stringify(store));
+	const oldForm = await formOf(old);
+	check(
+		"a stored question without pictures shows as before",
+		oldForm.includes('<p>Plain <strong>text</strong></p>\n<fieldset>') && oldForm.includes('value="opt-1"> Old A</label>') && !oldForm.includes("<img"),
+		oldForm,
+	);
 } finally {
 	fs.rmSync(dir, { recursive: true, force: true });
 }

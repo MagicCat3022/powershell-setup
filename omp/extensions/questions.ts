@@ -6,6 +6,9 @@
  * answer is written to the store before it is sent as one message, and counts as delivered once the
  * session history holds it.
  *
+ * The context takes Markdown pictures and links, and an option can carry a picture. A local picture
+ * is stored by its absolute path.
+ *
  * When OMP_DOCS_DIR names a folder of ticket documents, an answer to a question with a ticket is
  * also appended under the `User's words` heading of `<OMP_DOCS_DIR>/<ticket>_<slug>/task.md`.
  * Without OMP_DOCS_DIR the extension writes no file but its own store.
@@ -15,6 +18,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { nativeRendering } from "@oh-my-pi/pi-tui";
 import { setSpanWidget } from "./lib/tern-widget.ts";
 
@@ -29,6 +33,8 @@ export type Status = "open" | "answered" | "withdrawn";
 export interface Option {
 	label: string;
 	recommended?: boolean;
+	/** A picture shown with the option: an absolute path, or an http(s) URL. */
+	image?: string;
 }
 export interface Change {
 	revision: number;
@@ -233,18 +239,78 @@ export function recordAnswer(docsDir: string, q: Question, a: Answer): void {
 
 // ── markdown to the HTML the form renders ───────────────────────────────────
 
-function inline(text: string): string {
-	return text
-		.split(/(`[^`]+`)/)
-		.map((part, i) =>
-			i % 2
-				? `<code>${esc(part.slice(1, -1))}</code>`
-				: esc(part)
-						.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-						.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1 ($2)"),
-		)
-		.join("");
+// In one match: a code span, an <img> tag, or `[label](destination)`, with `!` for a picture. A
+// destination is `<...>`, or text with spaces and up to two levels of balanced parentheses, so
+// Windows paths need no quoting.
+const MARKUP =
+	/(`[^`]+`)|(<img\b(?:[^<>"']|"[^"]*"|'[^']*')*>)|(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*(<[^<>\n]*>|(?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*)\s*\)/g;
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+
+type Markup = { kind: "code" } | { kind: "picture"; src: string; alt: string } | { kind: "link"; label: string; url: string };
+
+const attribute = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i");
+const SRC = attribute("src");
+const ALT = attribute("alt");
+function attributeValue(tag: string, pattern: RegExp): string {
+	const found = pattern.exec(tag);
+	return (found?.[1] ?? found?.[2] ?? found?.[3] ?? "").replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, name: string) => ENTITIES[name]);
 }
+
+/** Replaces each code span, picture, and link in `text` with what `change` returns for it. */
+function mapMarkup(text: string, change: (markup: Markup, whole: string) => string): string {
+	return text.replace(MARKUP, (whole: string, code?: string, tag?: string, bang?: string, label?: string, destination?: string) => {
+		if (code) return change({ kind: "code" }, whole);
+		if (tag) {
+			const src = attributeValue(tag, SRC).trim();
+			return src ? change({ kind: "picture", src, alt: attributeValue(tag, ALT) }, whole) : whole;
+		}
+		const trimmed = destination!.trim();
+		const target = /^<.*>$/.test(trimmed) ? trimmed.slice(1, -1) : trimmed.replace(/\s+"[^"]*"$/, "");
+		if (!target) return whole;
+		return change(bang ? { kind: "picture", src: target, alt: label! } : { kind: "link", label: label!, url: target }, whole);
+	});
+}
+
+/**
+ * Escapes `text`, apart from the markup `html` turns into elements; markup it returns undefined for
+ * stays text. `format` runs on the escaped text around those elements.
+ */
+function render(text: string, html: (markup: Markup, whole: string) => string | undefined, format = (escaped: string) => escaped): string {
+	const held: string[] = [];
+	const marked = mapMarkup(text, (markup, whole) => {
+		const element = html(markup, whole);
+		return element === undefined ? whole : `\0${held.push(element) - 1}\0`;
+	});
+	return format(esc(marked)).replace(/\0(\d+)\0/g, (_, i: string) => held[Number(i)]);
+}
+
+const picture = (src: string, alt: string) => `<img src="${esc(src)}" alt="${esc(alt)}">`;
+
+/**
+ * A link as the label followed by its URL, which the user can copy: omp's form keeps only the text
+ * of an `<a>`. The URL is an `<a>` for the schemes that are safe to open.
+ */
+function link(label: string, url: string): string {
+	const shown = /^(?:https?|file|mailto|vscode):/i.test(url) ? `<a href="${esc(url)}">${esc(url)}</a>` : esc(url);
+	return !label || label === esc(url) ? shown : `${label} (${shown})`;
+}
+
+/** Inline code, pictures, links, and bold. */
+function inline(text: string): string {
+	return render(
+		text,
+		(markup, whole) =>
+			markup.kind === "code"
+				? `<code>${esc(whole.slice(1, -1))}</code>`
+				: markup.kind === "picture"
+					? picture(markup.src, markup.alt)
+					: link(inline(markup.label), markup.url),
+		escaped => escaped.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"),
+	);
+}
+
+/** An option label: its links show their URL, and the rest stays as written. */
+const labelHtml = (text: string) => render(text, markup => (markup.kind === "link" ? link(esc(markup.label), markup.url) : undefined));
 
 /** Headings, paragraphs, flat lists, block quotes, fenced code, and tables. */
 export function markdownToHtml(markdown: string): string {
@@ -256,7 +322,15 @@ export function markdownToHtml(markdown: string): string {
 	const flush = () => {
 		if (paragraph.length) out.push(`<p>${inline(paragraph.join(" "))}</p>`);
 		if (quote.length) out.push(`<blockquote><p>${inline(quote.join(" "))}</p></blockquote>`);
-		if (list) out.push(`<${list.tag}>${list.items.map(item => `<li>${inline(item)}</li>`).join("")}</${list.tag}>`);
+		if (list) {
+			const items = list.items.map(inline);
+			// omp's form draws a picture inside a list item as its alt text, so such a list is written as paragraphs.
+			out.push(
+				items.some(item => item.includes("<img "))
+					? items.map((item, i) => `<p>${list!.tag === "ol" ? `${i + 1}.` : "•"} ${item}</p>`).join("\n")
+					: `<${list.tag}>${items.map(item => `<li>${item}</li>`).join("")}</${list.tag}>`,
+			);
+		}
 		paragraph = [];
 		quote = [];
 		list = undefined;
@@ -287,7 +361,9 @@ export function markdownToHtml(markdown: string): string {
 			i--;
 			const [head, ...body] = rows;
 			const row = (cells: string[], tag: string) => `<tr>${cells.map(cell => `<${tag}>${cell}</${tag}>`).join("")}</tr>`;
-			out.push(`<table>${row(head, "th")}${body.map(cells => row(cells, "td")).join("")}</table>`);
+			const table = `<table>${row(head, "th")}${body.map(cells => row(cells, "td")).join("")}</table>`;
+			// A table cell draws only a picture's alt text, so the pictures follow the table.
+			out.push(table, ...(table.match(/<img [^>]*>/g) ?? []));
 			continue;
 		}
 		const item = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line);
@@ -320,6 +396,13 @@ export function markdownToHtml(markdown: string): string {
 }
 
 // ── forms and messages ──────────────────────────────────────────────────────
+
+/** The pictures of the options that have one, each under a line naming its option. */
+function optionPictures(options: readonly Option[]): string {
+	return options
+		.flatMap(o => (o.image ? [`<p>Picture for <strong>${labelHtml(o.label)}</strong>:</p>`, picture(o.image, o.label)] : []))
+		.join("\n");
+}
 
 function header(q: Question): string[] {
 	return [`<h2>${esc(label(q))}</h2>`, `<p><strong>${inline(q.question)}</strong></p>`];
@@ -357,7 +440,7 @@ export function answerForm(q: Question, lastRead: number, draft: Draft | undefin
 	const type = q.multiple ? "checkbox" : "radio";
 	const radios = q.options.map(
 		(o, i) =>
-			`<label><input type="${type}" name="choice" value="opt-${i + 1}"${draft?.picks?.includes(o.label) ? " checked" : ""}> ${esc(o.label)}${o.recommended ? " (recommended)" : ""}</label>`,
+			`<label><input type="${type}" name="choice" value="opt-${i + 1}"${draft?.picks?.includes(o.label) ? " checked" : ""}> ${labelHtml(o.label)}${o.recommended ? " (recommended)" : ""}</label>`,
 	);
 	return [
 		"<form>",
@@ -365,6 +448,9 @@ export function answerForm(q: Question, lastRead: number, draft: Draft | undefin
 		changesSince(q, lastRead),
 		markdownToHtml(q.context),
 		answersHtml(q),
+		// Before the fieldset: omp's form draws what sits between two radios after the whole group, and
+		// Tern folds a fieldset's content away when its fields lose focus.
+		optionPictures(q.options),
 		`<fieldset><legend>${esc(label(q))}: your answer${q.multiple ? " (pick any)" : ""}</legend>`,
 		...radios,
 		withWords ? `<label>Your words (optional) <textarea name="words">${esc(draft?.words ?? "")}</textarea></label>` : "",
@@ -388,23 +474,27 @@ export function wordsForm(q: Question, picks: readonly string[], words: string |
 		"<form>",
 		...header(q),
 		picks.length
-			? `<p>You picked: ${picks.map(p => `<strong>${esc(p)}</strong>`).join(", ")}</p>`
+			? `<p>You picked: ${picks.map(p => `<strong>${labelHtml(p)}</strong>`).join(", ")}</p>`
 			: "<p>You answered under <strong>Other</strong>. Check your words before sending.</p>",
+		optionPictures(q.options.filter(o => picks.includes(o.label))),
 		`<label>Your words${picks.length ? " (optional)" : ""} <textarea name="words">${esc(words ?? "")}</textarea></label>`,
 		NEW_LINE_HINT,
 		"<p>Submit sends your answer. Esc or Cancel goes back to the options; Esc keeps the words you typed here, Cancel the words this box opened with. Neither stops the main agent.</p>",
 		"</form>",
-	].join("\n");
+	]
+		.filter(Boolean)
+		.join("\n");
 }
 
 export function viewForm(q: Question): string {
-	const options = q.options.map(o => `<li>${esc(o.label)}${o.recommended ? " (recommended)" : ""}</li>`);
+	const options = q.options.map(o => `<li>${labelHtml(o.label)}${o.recommended ? " (recommended)" : ""}</li>`);
 	const closed = `${q.status}${q.closedAt ? ` ${stamp(q.closedAt)}` : ""}${q.closeNote ? `: ${q.closeNote}` : ""}`;
 	return [
 		"<form>",
 		...header(q),
 		`<p>Status: ${inline(closed)}</p>`,
 		options.length ? `<h3>Options${q.multiple ? " (pick any)" : ""}</h3><ul>${options.join("")}</ul>` : "",
+		optionPictures(q.options),
 		markdownToHtml(q.context),
 		answersHtml(q),
 		`<label><input type="checkbox" name="again" value="yes"> Answer ${esc(label(q))} again</label>`,
@@ -486,9 +576,59 @@ function listText(store: Store, scope: Set<string>): string {
 	return lines.join("\n");
 }
 
-function runTool(file: string, docsDir: string | undefined, p: Params, sessionId: string, cwd: string, scope: Set<string>): { text: string; error?: true } {
-	if (p.action === "list") return { text: listText(load(file), scope) };
+/** Applies `change` to each line of `markdown` outside fenced code. */
+function outsideFences(markdown: string, change: (line: string) => string): string {
+	let fence: string | undefined;
+	return markdown
+		.split("\n")
+		.map(line => {
+			if (fence) {
+				if (line.trim().startsWith(fence)) fence = undefined;
+				return line;
+			}
+			fence = /^\s*(```|~~~)/.exec(line)?.[1];
+			return fence ? line : change(line);
+		})
+		.join("\n");
+}
+
+/**
+ * `p` as the store holds it: every local picture in its question, context, and options as an
+ * absolute path, resolved against `cwd`. `missing` lists the paths that name no file.
+ */
+function resolvePictures(p: Params, cwd: string): { params: Params; missing: string[] } {
+	const missing: string[] = [];
+	const stored = (src: string) => {
+		if (/^(?:https?:|data:image\/)/i.test(src)) return src;
+		const local = path.resolve(cwd, /^file:/i.test(src) ? fileURLToPath(src) : src);
+		if (!fs.statSync(local, { throwIfNoEntry: false })?.isFile()) missing.push(local);
+		return local;
+	};
+	const rewrite = (text: string): string =>
+		mapMarkup(text, (markup, whole) => {
+			// A link's label can hold a picture.
+			if (markup.kind === "link") return whole.replace(markup.label, () => rewrite(markup.label));
+			if (markup.kind !== "picture") return whole;
+			const to = stored(markup.src);
+			if (to === markup.src) return whole;
+			return whole.startsWith("!") ? `![${markup.alt}](<${to}>)` : whole.replace(SRC, () => ` src="${esc(to)}"`);
+		});
+	const params = { ...p };
+	if (p.question !== undefined) params.question = outsideFences(p.question, rewrite);
+	if (p.context !== undefined) params.context = outsideFences(p.context, rewrite);
+	if (p.options) params.options = p.options.map(o => (o.image ? { ...o, image: stored(o.image) } : o));
+	return { params, missing };
+}
+
+function runTool(file: string, docsDir: string | undefined, given: Params, sessionId: string, cwd: string, scope: Set<string>): { text: string; error?: true } {
+	if (given.action === "list") return { text: listText(load(file), scope) };
 	const fail = (text: string) => ({ text, error: true as const });
+	let p = given;
+	if (p.action !== "close") {
+		const { params, missing } = resolvePictures(given, cwd);
+		if (missing.length) return fail(`No picture file at ${missing.join(", ")}. Pass an existing file, a file: URL, or an http(s) URL.`);
+		p = params;
+	}
 	if (p.action === "open") {
 		if (!p.question?.trim() || !p.context?.trim()) return fail("open needs question and context.");
 		if (!p.multiple && (p.options ?? []).filter(o => o.recommended).length > 1) {
@@ -644,6 +784,7 @@ export default function questions(pi: ExtensionAPI): void {
 		description: [
 			"Numbered decision questions to the user (Q<n>), kept outside the chat. The user reads and answers them with /questions or Alt+Q, which show only this session's questions; each answer arrives as a message that starts \"Answer to Q<n>\" and already closes that question.",
 			"- open: question (the 1-2 lines you would write in chat), context (markdown: what the question is, why you ask, what it blocks, the reasoning behind the recommendation), options (short labels, at most one recommended), optional ticket. Set multiple when the user may pick several options; then mark any number recommended. Returns the number and the line to end your reply with. Pass number only to record a number used outside this tool.",
+			"The context takes Markdown pictures (![alt](local path or URL)) and links, and an option can carry `image` (a local path, file: URL, or http(s) URL). Use pictures for any question about something visual.",
 			"- update: number, the fields that changed, and change (what changed and why). Keeps the number; the user sees it as changed.",
 			"- close: number and status withdrawn (change = the reason), or status answered with answer = the user's exact words when they answered outside /questions.",
 			"- list: the next number, this session's open questions (one line each, as you would end a reply with), and its recent answers, each marked when it has not reached you yet. Run it at session start to pick up an answer that never arrived.",
@@ -654,11 +795,17 @@ export default function questions(pi: ExtensionAPI): void {
 			ticket: z.string().optional().describe("Ticket key, such as ABC-123"),
 			question: z.string().optional().describe("Short question, 1-2 lines"),
 			options: z
-				.array(z.object({ label: z.string(), recommended: z.boolean().optional() }))
+				.array(
+					z.object({
+						label: z.string(),
+						recommended: z.boolean().optional(),
+						image: z.string().optional().describe("Picture shown with the option: local path, file: URL, or http(s) URL"),
+					}),
+				)
 				.optional()
 				.describe("Answer options; mark the recommended one"),
 			multiple: z.boolean().optional().describe("The user may pick several options, as checkboxes"),
-			context: z.string().optional().describe("Markdown: what, why, what it blocks, reasoning for the recommendation"),
+			context: z.string().optional().describe("Markdown: what, why, what it blocks, reasoning for the recommendation; takes pictures and links"),
 			change: z.string().optional().describe("update: what changed and why; close withdrawn: the reason"),
 			status: z.enum(["answered", "withdrawn"]).optional().describe("close only"),
 			answer: z.string().optional().describe("close answered: the user's exact words"),

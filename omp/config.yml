@@ -5,12 +5,21 @@ composer:
   tokenRate: true
   predictions: true
   predictionAlternatives: true
+  providerIcon: true
+  bar:
+    - mode
+    - path
+    - git
+    - pr
+    - collab
+    - stream
+    - cost
+  predictionTimeoutMs: 30000
 theme:
   dark: claude-code
 setupVersion: 3
 statusLine:
   preset: custom
-  contextLine: annotated
   transparent: false
   compactThinkingLevel: true
   rightSegments:
@@ -34,26 +43,28 @@ statusLine:
   showHookStatus: true
   sessionAccent: false
 tui:
-  completeScrollback: false
+  completeScrollback: true
   hyperlinks: always
   screen: fullscreen
-  resizeScrollback: rebuild
+  textSizing: true
 terminal:
   showProgress: true
 interruptMode: immediate
 doubleEscapeAction: rewind
-treeFilterMode: default
 compaction:
   handoffSaveToDisk: true
   idleEnabled: true
-  idleTimeoutSeconds: 3600
+  thresholdPercent: -1
+  thresholdTokens: 300000
   methodOrder:
+    - spotlight
     - remote
-    - handoff
-    - snapcompact
     - shake
-    - soft
+    - handoff
   experimentalContextManagement: false
+  idleThresholdTokens: 200000
+  idleTimeoutSeconds: 3600
+  spotlightTargetTokens: 64000
 ttsr:
   contextMode: discard
   repeatMode: once
@@ -66,8 +77,7 @@ mnemopi:
   scoping: per-project-tagged
   polyphonicRecall: true
   proactiveLinking: true
-  autoRecall: true
-  recallRelevance: on
+  recallRelevance: "on"
 computer:
   enabled: true
 github:
@@ -77,11 +87,11 @@ vault:
 checkpoint:
   enabled: false
 browser:
-  relay: false
+  relay: true
 plan:
   autosave: true
 title:
-  refreshAfterPrompts: 10
+  refreshAfterPrompts: 5
 task:
   enableEffort: true
   isolation:
@@ -90,11 +100,11 @@ task:
   disabledAgents:
     - codex-rescue
   perCallModel: "on"
-  showResolvedModelBadge: true
   eager: preferred
-  maxRecursionDepth: 3
+  maxRecursionDepth: 2
   agentSoftRequestBudget:
     task: 400
+  softRequestBudget: 200
 providers:
   cacheWarming: streaming
 advisor:
@@ -108,8 +118,11 @@ claudeResets:
 codexResets:
   autoRedeem5h: "no"
   autoRedeemWeekly: "no"
+retry:
+  waitForUsageReset: true
+  fallbackRevertPolicy: cooldown-expiry
 secrets:
-  enabled: true
+  enabled: "on"
 bash:
   gitGuard: false
 error:
@@ -130,9 +143,29 @@ disabledExtensions:
   - slash-command:codex:setup
   - slash-command:codex:status
   - slash-command:codex:transfer
-update:
-  auto: true
-personality: pragmatic
+  - skill:animate
+  - skill:animation-performance
+  - skill:animation-vocabulary
+  - skill:choreograph
+  - skill:find-animation-opportunities
+  - skill:improve-animations
+  - skill:mobile-native
+  - skill:remove-animations
+  - skill:review-animations
+  - skill:capture-tasks-from-meeting-notes
+  - skill:generate-status-report
+  - skill:jira-sprint-dashboard
+  - skill:search-company-knowledge
+  - skill:spec-to-backlog
+  - skill:triage-issue
+  - skill:ask-sonner
+  - skill:find-skills
+  - skill:vercel-react-best-practices
+  - skill:deadlock-skins
+  - skill:break-ui
+dev:
+  autoqaConsent: granted
+  perfSampling: true
 display:
   cacheMissMarker: true
   usage:
@@ -147,9 +180,22 @@ display:
       - request.ttft
       - request.rate
       - request.delta
+update:
+  auto: true
+hideThinkingBlock: true
+personality: pragmatic
+input:
+  confirmExit: double
+  confirmClear: double
+  confirmInterrupt: true
 power:
   sleepPrevention: system
-input:
-  confirmClear: double
-  confirmExit: double
-  confirmInterrupt: true
+spotlight:
+  experiment:
+    enabled: true
+act:
+  enabled: auto
+find:
+  enabled: auto
+ask:
+  enabled: false
