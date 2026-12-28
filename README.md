@@ -38,7 +38,7 @@ These work on any Windows 11 PC. None of them picks an AI model for you.
 | `Claude` | the Claude Code skills and agents, and the MCP servers in `claude/external.json` | Claude Code. Keeps your `CLAUDE.md`, `settings.json`, and memories |
 | `Omp` | Oh My Pi, its extensions, agents, and theme | keeps your `config.yml` and `AGENTS.md`. Some extensions need the settings under "Oh My Pi" |
 | `Tern` | Tern settings, theme, and plugins | [Tern](https://stencil.so/tern). Replaces your Tern `settings.json`. The fonts it names, Ioskeley Mono Term and Geist, are not included |
-| `Taskbar` | media player, window marks and counts, preview reorder, Win+D per monitor, folder sizes, window animations | installs Windhawk and Everything. Sign out to start it |
+| `Taskbar` | media player, window marks and counts, preview reorder, Win+D per monitor, folder sizes | installs Windhawk and Everything. Sign out to start it |
 | `WindowKeys` | Win-key window control and nine workspaces | installs Komorebi, whkd, PowerToys, and Python. Turns FancyZones off |
 
 ### Parts that depend on your setup

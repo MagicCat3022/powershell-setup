@@ -35,7 +35,7 @@ $parts = @(
     @{ Name = 'Tern';           Script = 'install-desktop.ps1';    Text = 'Tern settings, theme, and plugins' }
     @{ Name = 'Widgets';        Script = 'install-desktop.ps1';    Text = 'Desktop weather, music, agents, and pull requests'; Needs = 'your location and accounts' }
     @{ Name = 'GlassFolders';   Script = 'install-desktop.ps1';    Text = 'Glass folders on the desktop'; Needs = 'your own shortcuts' }
-    @{ Name = 'Taskbar';        Script = 'install-desktop.ps1';    Text = 'Media player, window marks, folder sizes, animations' }
+    @{ Name = 'Taskbar';        Script = 'install-desktop.ps1';    Text = 'Media player, window marks, folder sizes' }
     @{ Name = 'WindowKeys';     Script = 'install-desktop.ps1';    Text = 'Win-key window control and workspaces' }
     @{ Name = 'WindowsLook';    Script = 'install-desktop.ps1';    Text = 'Dark mode, no transparency, no desktop icons, left taskbar'; Needs = 'personal taste' }
     @{ Name = 'ClaudeSettings'; Script = 'install-claude.ps1';     Text = "Claude, plus the author's rules and permissions"; Needs = 'read them first' }
